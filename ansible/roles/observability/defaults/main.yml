@@ -12,6 +12,8 @@ observability_alert_webhook_url: ""
 observability_ollama_probe_model: ""
 observability_ollama_probe_interval: 300
 observability_ollama_enabled: "{{ ollama_enabled | default(false) }}"
+# Shared variables (host_platform, windows_host_reach, *_port, ollama_mode) live in
+# inventory/group_vars/all/main.yml.
 observability_textfile_dir: /var/lib/node_exporter/textfile
 # Pinned images. Bump deliberately (Renovate/Dependabot is a Phase 4 idea).
 observability_images:

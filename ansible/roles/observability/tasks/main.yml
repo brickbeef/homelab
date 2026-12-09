@@ -19,6 +19,7 @@
     - ollama-exporter
 
 - name: Create the node-exporter textfile directory (Tailscale and game-server metrics land here)
+  when: host_platform != 'windows'
   ansible.builtin.file:
     path: "{{ observability_textfile_dir }}"
     state: directory
@@ -49,6 +50,7 @@
     mode: "{{ item.mode | default('0644') }}"
   loop:
     - { src: docker-compose.yml.j2, dest: docker-compose.yml }
+    - { src: prometheus.yml.j2, dest: prometheus/prometheus.yml }
     - { src: env.j2, dest: .env, mode: "0600" }
     - { src: alertmanager.yml.j2, dest: alertmanager/alertmanager.yml }
     - { src: loki-config.yml.j2, dest: loki/loki-config.yml }
@@ -61,6 +63,14 @@
     pull: missing
     build: policy
     recreate: "{{ 'always' if (observability_templated is changed) else 'auto' }}"
+
+- name: Work out how this machine reaches the Windows host and where Ollama is
+  ansible.builtin.include_tasks: detect_platform.yml
+
+# TODO(phase3, game servers on Windows): the Windows game servers (installed by the Tinkering
+# setup.cmd scripts) are not monitored yet. Plan: a small PowerShell probe on the Windows side that
+# checks the game process and does a UDP query, exposed on a Prometheus port, scraped as job "games".
+# A blackbox_exporter UDP module is the Linux alternative.
 
 - name: Wait for Grafana
   ansible.builtin.uri:

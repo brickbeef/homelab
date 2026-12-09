@@ -40,3 +40,12 @@ Do it by adding a webhook receiver for the `Watchdog` route in `alertmanager.yml
 | LLM down | `docker stop ollama` | `OllamaDown`; Ollama dashboard flatlines; logs show the stop |
 | VPN down | `systemctl stop tailscaled` | Tailscale panels drop; reachability alert (TODO in Phase 3) |
 | Slow LLM | Run a big model alongside | `OllamaSlowGeneration` (needs `observability_ollama_probe_model`) |
+
+## Windows laptop
+
+- Windows-side setup and logs: `windows\setup.cmd`, log at `%LOCALAPPDATA%\homelab\setup.log`.
+- Exporter services: `Get-Service windows_exporter, nvidia_gpu_exporter`. Test locally: `curl.exe http://localhost:9182/metrics`,
+  `curl.exe http://localhost:9835/metrics`.
+- Ollama: `curl.exe http://localhost:11434/api/version`. If WSL cannot reach it, check `OLLAMA_HOST` and the `homelab Ollama` firewall rule.
+- Restart WSL after changing `.wslconfig`: `wsl --shutdown`.
+- Sleep and hibernate: see [laptop-power.md](laptop-power.md).

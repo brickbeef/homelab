@@ -6,6 +6,13 @@ homelab_base_dir: /opt/homelab
 homelab_timezone: Etc/UTC
 homelab_docker_network: homelab
 
+# ---- Platform ----
+# "windows": Windows laptop is the primary host. The Windows side (Tailscale, Ollama, GPU
+#   exporters, windows_exporter, firewall) is set up by windows\setup.cmd. This playbook runs
+#   inside WSL2 Ubuntu and deploys Docker Engine + the observability stack.
+# "linux": a Linux server (later migration target). Everything runs natively here.
+host_platform: windows
+
 # ---- common ----
 common_extra_packages: []
 common_ufw_enabled: true
@@ -25,6 +32,9 @@ tailscale_auth_key: "{{ vault_tailscale_auth_key | default('') }}"
 
 # ---- Ollama ----
 ollama_enabled: true
+# "windows_native": Ollama for Windows, installed and started by windows\setup.cmd (uses the NVIDIA GPU).
+# "docker": Ollama container managed by the ollama role (Linux future).
+ollama_mode: windows_native
 ollama_gpu: none                             # none | nvidia
 ollama_image: ollama/ollama:latest           # pin a version tag when you settle on one
 ollama_listen: 127.0.0.1:11434               # host side of the published port
@@ -74,3 +84,14 @@ observability_alert_webhook_url: "{{ vault_alert_webhook_url | default('') }}"
 # Ollama probe. The synthetic generation measures latency and tokens/sec; it spends a little GPU/CPU.
 observability_ollama_probe_model: ""         # e.g. llama3.2:3b; empty disables the synthetic generation
 observability_ollama_probe_interval: 300
+
+# ---- Windows host (host_platform: windows) ----
+# How WSL reaches services on the Windows side (Ollama, windows_exporter, GPU exporter).
+# "auto": if networking is mirrored (.wslconfig networkingMode=mirrored) use localhost, otherwise the
+#         Windows host gateway IP read from the default route. Override with "localhost" or "gateway".
+windows_host_reach: auto
+windows_exporter_port: 9182
+gpu_exporter_port: 9835
+# Ollama on Windows must listen on all interfaces for WSL to reach it in NAT mode. windows\setup.cmd sets
+# OLLAMA_HOST=0.0.0.0:11434 and restricts the firewall to localhost/WSL/Tailscale.
+ollama_windows_port: 11434

@@ -93,3 +93,46 @@ groups:
           severity: warning
         annotations:
           summary: "Ollama is generating under 5 tokens/s on {{ $labels.model }}"
+
+  - name: windows_host
+    rules:
+      - alert: WindowsHostDown
+        # windows_exporter on the Windows laptop stopped answering. It also fires when the laptop
+        # sleeps or hibernates: see docs/laptop-power.md.
+        expr: up{job="windows"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: windows_exporter on the Windows host is down
+          description: >-
+            Either the laptop is asleep or off, WSL cannot reach Windows, or the exporter service stopped.
+            If the laptop is meant to sleep, this is expected: see docs/laptop-power.md.
+
+      - alert: WindowsDiskAlmostFull
+        expr: windows_logical_disk_free_bytes{volume=~"[A-Z]:"} / windows_logical_disk_size_bytes{volume=~"[A-Z]:"} < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Windows drive {{ $labels.volume }} is over 90% full"
+
+  - name: gpu
+    rules:
+      - alert: GpuTemperatureHigh
+        # Laptop RTX 4060: throttling typically starts around 87 C. Tune with real data (Phase 4).
+        expr: nvidia_smi_temperature_gpu > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GPU temperature is {{ $value }} C for 10 minutes"
+          description: Check airflow and laptop power mode, and whether a model or game is loading the GPU.
+
+      - alert: GpuExporterDown
+        expr: up{job="gpu"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: GPU exporter on the Windows host is not answering

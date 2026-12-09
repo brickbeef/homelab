@@ -69,11 +69,14 @@ compose-check: bootstrap ## Render the compose templates and validate them (dock
 	$(BIN)/python scripts/check_compose.py
 
 .PHONY: prom-check
-prom-check: ## promtool check config/rules if promtool is installed (skipped otherwise)
+prom-check: bootstrap ## Render prometheus.yml for windows and linux and run promtool (skipped if promtool is missing)
 	@if command -v promtool >/dev/null; then \
-	  d=ansible/roles/observability/files/prometheus; tmp=$$(mktemp); \
-	  sed "s|/etc/prometheus/rules|$$PWD/$$d/rules|" $$d/prometheus.yml > $$tmp; \
-	  promtool check rules $$d/rules/*.yml && promtool check config $$tmp; rc=$$?; rm -f $$tmp; exit $$rc; \
+	  for plat in windows linux; do \
+	    (cd $(ANSIBLE_DIR) && $(BIN)/ansible-playbook -i inventory/localhost.yml ../scripts/render_prometheus.yml -e plat=$$plat >/dev/null) || exit 1; \
+	    sed "s|/etc/prometheus/rules|$$PWD/ansible/roles/observability/files/prometheus/rules|" /tmp/prom-$$plat.yml > /tmp/prom-$$plat-check.yml; \
+	    promtool check config /tmp/prom-$$plat-check.yml || exit 1; \
+	  done; \
+	  promtool check rules ansible/roles/observability/files/prometheus/rules/*.yml; \
 	else echo "promtool not installed: skipping Prometheus config checks"; fi
 
 .PHONY: dashboards

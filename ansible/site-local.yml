@@ -5,16 +5,33 @@
   connection: local
   become: true
   gather_facts: true
+  pre_tasks:
+    - name: Detect whether this is WSL (Windows is the primary host, running this inside WSL2 Ubuntu)
+      ansible.builtin.set_fact:
+        homelab_is_wsl: "{{ 'microsoft' in (ansible_facts['kernel'] | default('')) | lower }}"
+      tags: [always]
+    - name: Check this is a supported OS
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Debian'
+        fail_msg: >-
+          Only Debian and Ubuntu are supported here. On the Windows laptop run windows\setup.cmd
+          first, then run this playbook inside the WSL2 Ubuntu distro; see docs/windows-host.md.
+        quiet: true
+      tags: [always]
+
   roles:
     - role: common
       tags: [base, common]
     - role: docker
       tags: [base, docker]
+    # On Windows, Tailscale runs on the Windows side (installed by windows\setup.cmd).
     - role: tailscale
-      when: tailscale_enabled | bool
+      when: (tailscale_enabled | bool) and not (host_platform == 'windows' and homelab_is_wsl | bool)
       tags: [vpn, tailscale]
+    # windows_native: Ollama is installed on Windows by windows\setup.cmd; nothing to do in WSL.
     - role: ollama
-      when: ollama_enabled | bool
+      when: (ollama_enabled | bool) and ollama_mode == 'docker'
       tags: [ollama]
     - role: game_servers
       tags: [games]

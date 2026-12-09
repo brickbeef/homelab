@@ -1,0 +1,72 @@
+---
+- name: Defaults before detection (Linux, or Windows detection skipped)
+  ansible.builtin.set_fact:
+    observability_windows_host_address: 127.0.0.1
+
+- name: Decide how WSL reaches the Windows side
+  when: host_platform == 'windows'
+  block:
+    - name: Read the default route (its gateway is the Windows host in NAT mode)
+      ansible.builtin.command: ip -4 route show default
+      register: observability_default_route
+      changed_when: false
+      failed_when: false
+
+    - name: Parse the gateway IP
+      ansible.builtin.set_fact:
+        observability_gateway_ip: >-
+          {{ (observability_default_route.stdout | default('') | regex_findall('via ([0-9.]+)')) | first | default('') }}
+
+    - name: Test whether Windows-side Ollama answers on localhost (true when WSL networking is mirrored)
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ ollama_windows_port }}/api/version"
+        status_code: 200
+        timeout: 3
+      register: observability_localhost_ollama
+      failed_when: false
+      changed_when: false
+
+    - name: Test whether Windows-side Ollama answers on the gateway IP (NAT mode)
+      ansible.builtin.uri:
+        url: "http://{{ observability_gateway_ip }}:{{ ollama_windows_port }}/api/version"
+        status_code: 200
+        timeout: 3
+      register: observability_gateway_ollama
+      failed_when: false
+      changed_when: false
+      when: observability_gateway_ip | length > 0 and windows_host_reach == 'auto'
+
+    - name: Choose the Windows host address
+      ansible.builtin.set_fact:
+        observability_windows_host_address: "{{ observability_detected_address | trim }}"
+      vars:
+        observability_detected_address: >-
+          {% if windows_host_reach == 'localhost' %}127.0.0.1
+          {% elif windows_host_reach == 'gateway' %}{{ observability_gateway_ip }}
+          {% elif observability_localhost_ollama.status | default(0) == 200 %}127.0.0.1
+          {% elif observability_gateway_ip | length > 0 %}{{ observability_gateway_ip }}
+          {% else %}127.0.0.1{% endif %}
+
+    - name: Report the choice
+      ansible.builtin.debug:
+        msg: >-
+          Windows host address for exporters and Ollama: {{ observability_windows_host_address }}
+          (setting windows_host_reach={{ windows_host_reach }}). If the windows/gpu/ollama targets are
+          down in Prometheus, see docs/windows-host.md, section "How WSL reaches Windows".
+
+- name: Address that containers use to reach the Windows side
+  ansible.builtin.set_fact:
+    observability_windows_container_address: >-
+      {{ 'host.docker.internal'
+         if observability_windows_host_address == '127.0.0.1'
+         else observability_windows_host_address }}
+
+- name: Use the container-side address for the Ollama URL when Ollama runs on Windows
+  ansible.builtin.set_fact:
+    observability_ollama_url: "http://{{ observability_windows_container_address }}:{{ ollama_windows_port }}"
+  when: ollama_mode == 'windows_native'
+
+- name: Default Ollama URL for the container mode (Linux server)
+  ansible.builtin.set_fact:
+    observability_ollama_url: http://ollama:11434
+  when: ollama_mode != 'windows_native'

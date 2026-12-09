@@ -39,6 +39,8 @@ OBS_VARS = {
     "observability_textfile_dir": "/var/lib/node_exporter/textfile",
     "homelab_docker_network": "homelab",
     "observability_ollama_enabled": True,
+    "observability_ollama_url": "http://host.docker.internal:11434",
+    "observability_windows_host_address": "127.0.0.1",
 }
 OLLAMA_VARS = {
     "ollama_image": "ollama/ollama:latest",

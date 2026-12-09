@@ -1,0 +1,18 @@
+---
+# Used by `make prom-check`: renders the Prometheus config for each platform into /tmp so promtool can check it.
+- name: Render prometheus.yml
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    host_platform: "{{ plat }}"
+    observability_windows_container_address: host.docker.internal
+    windows_exporter_port: 9182
+    gpu_exporter_port: 9835
+    observability_ollama_enabled: true
+  tasks:
+    - name: Render
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../ansible/roles/observability/templates/prometheus.yml.j2"
+        dest: "/tmp/prom-{{ plat }}.yml"
+        mode: "0644"

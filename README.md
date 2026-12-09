@@ -1,11 +1,24 @@
 # homelab
 
-A home server rebuilt from code. One command takes a fresh Debian or Ubuntu box to a running lab:
-VPN, a self-hosted LLM, game servers, and a full observability stack, with the monitoring
-installed as part of the same code rather than bolted on afterwards.
+A home lab rebuilt from code, **Windows-first**. The primary host is a Windows laptop with an NVIDIA RTX 4060
+(laptop GPU, 8 GB VRAM). A PowerShell bootstrap sets up the Windows side, and Ansible inside WSL2 Ubuntu sets up Docker and the
+observability stack, so the monitoring is part of the same code as the services rather than bolted on afterwards.
+A Linux home server is the later migration target, and moving from laptop to server is part of the story.
 
-> Status: **scaffold (Phase 0 done, Phase 1 next).** The Ansible roles and the observability stack are
-> written and lint-clean, but have not yet been run against a real host. See the [roadmap](#roadmap).
+> Status: **scaffold, Windows-first.** The Windows bootstrap and the Ansible roles are written and lint-clean but have not been run on
+> the real laptop yet. See the [roadmap](#roadmap).
+
+## Defaults for this lab
+
+| Setting | Default | Where |
+| --- | --- | --- |
+| Primary host | Windows laptop, RTX 4060 (8 GB) | `host_platform: windows` |
+| Linux inside Windows | WSL2 Ubuntu, runs Docker and the observability stack | `windows\setup.cmd`, then `make up-local` |
+| VPN | Tailscale (Headscale is supported but not the default) | `vpn_provider: tailscale` |
+| LLM | Ollama for Windows, native, uses the GPU | `ollama_mode: windows_native` (`docker` for a Linux server) |
+| Game servers | Installed on Windows by the Tinkering `setup.cmd` scripts; the Ansible role is skipped | `host_platform: windows` |
+| GPU monitoring | `nvidia_gpu_exporter` on Windows | `windows\setup.cmd` |
+| Later target | Linux home server, everything native | `host_platform: linux` |
 
 ## Goals
 
@@ -21,68 +34,81 @@ installed as part of the same code rather than bolted on afterwards.
 
 ```mermaid
 flowchart LR
-  subgraph control["Control machine (laptop or the server itself)"]
-    make["make up"] --> ansible["Ansible playbook"]
-    tf["Terraform<br/>(Tailscale policy, Grafana alerts)"]
-  end
-
-  ansible -->|SSH or local| host
-
-  subgraph host["Home server (Debian / Ubuntu)"]
+  subgraph win["Windows laptop (primary host, RTX 4060)"]
     direction TB
-    base["common + docker<br/>ufw, updates, Docker Engine"]
-    ts["Tailscale / Headscale client"]
-    subgraph svc["Services"]
-      ollama["Ollama (Docker)<br/>custom LLM"]
-      games["Game servers (systemd)<br/>UT99, Tribes 2, Sauerbraten"]
+    setup["windows\setup.cmd<br/>(PowerShell bootstrap)"]
+    ts["Tailscale for Windows"]
+    ollama["Ollama for Windows<br/>native, uses the GPU"]
+    wexp["windows_exporter<br/>:9182"]
+    gexp["nvidia_gpu_exporter<br/>:9835"]
+    games["Game servers<br/>(Tinkering setup.cmd)"]
+    setup --> ts
+    setup --> ollama
+    setup --> wexp
+    setup --> gexp
+
+    subgraph wsl["WSL2 Ubuntu"]
+      direction TB
+      ansible["make up-local<br/>(Ansible)"]
+      subgraph obs["Observability (Docker Compose)"]
+        prom["Prometheus"] --> am["Alertmanager"]
+        graf["Grafana"]
+        loki["Loki"]
+        alloy["Alloy<br/>(logs shipper)"] --> loki
+        nodee["node-exporter<br/>(WSL VM)"]
+        cadv["cAdvisor"]
+        oexp["ollama-exporter<br/>(latency, tokens/s)"]
+        prom --> graf
+        loki --> graf
+      end
+      ansible --> obs
     end
-    subgraph obs["Observability (Docker Compose)"]
-      prom["Prometheus"] --> am["Alertmanager"]
-      graf["Grafana"]
-      loki["Loki"]
-      alloy["Alloy<br/>(logs shipper)"] --> loki
-      nodee["node-exporter"] --> prom
-      cadv["cAdvisor"] --> prom
-      oexp["ollama-exporter<br/>(latency, tokens/s)"] --> prom
-      prom --> graf
-      loki --> graf
-    end
-    ollama -. "API probe" .-> oexp
-    ts -. "tailscale metrics (textfile)" .-> nodee
-    games -. "journald" .-> alloy
-    svc -. "container logs" .-> alloy
   end
 
-  tf -->|API| tsnet(["Tailnet"])
+  wexp -. "scrape" .-> prom
+  gexp -. "scrape" .-> prom
+  ollama -. "API" .-> oexp
+  oexp -. "scrape" .-> prom
+  nodee -. "scrape" .-> prom
+  cadv -. "scrape" .-> prom
+
+  tf["Terraform<br/>(Tailscale policy, Grafana alerts)"] -->|API| tsnet(["Tailnet"])
   tf -->|API| graf
   ts <--> tsnet
   phone(["Your devices"]) <-->|"WireGuard"| tsnet
   am -->|"webhook (optional)"| notify(["Phone / chat notification"])
+
+  linux["Later: Linux home server<br/>(host_platform: linux)"]
+  wsl -. "same Ansible code" .-> linux
 ```
 
-Nothing listens on the public internet. Game servers and dashboards are reachable over the tailnet only
-(`ufw` rules are scoped to `tailscale0` by default).
+Prometheus and the Ollama exporter run in Docker inside WSL and reach the Windows-side exporters and Ollama through
+`host.docker.internal` (mirrored networking) or the Windows host gateway IP (NAT). See [docs/windows-host.md](docs/windows-host.md).
+
+Nothing listens on the public internet. Exporter and Ollama ports are limited by Windows Firewall to localhost, WSL and the tailnet;
+dashboards are published on loopback and reached with `tailscale serve`.
 
 ## Quick start
 
-On a Debian or Ubuntu machine you can log in to:
+**Windows laptop (primary):**
+
+1. Right-click `windows\setup.cmd` and choose *Run as administrator*. It installs or verifies WSL2 + Ubuntu, Tailscale, Ollama,
+   `windows_exporter`, `nvidia_gpu_exporter` and the firewall rules. Log: `%LOCALAPPDATA%\homelab\setup.log`.
+2. Sign in to Tailscale from the tray icon. If WSL was just installed, restart and open Ubuntu once.
+3. Inside Ubuntu, clone this repo and run `make up-local`. Details: [docs/windows-host.md](docs/windows-host.md).
+
+**Linux server (later migration target):** set `host_platform: linux` and `ollama_mode: docker` in
+`ansible/inventory/group_vars/all/main.yml`, then:
 
 ```bash
 git clone <this repo> && cd homelab
-
-# 1. Secrets (once): see docs/secrets.md
-cp ansible/inventory/group_vars/all/vault.example.yml ansible/inventory/group_vars/all/vault.yml
-$EDITOR ansible/inventory/group_vars/all/vault.yml        # Tailscale auth key etc.
-ansible-vault encrypt ansible/inventory/group_vars/all/vault.yml   # after `make bootstrap`, use .venv/bin/ansible-vault
-
-# 2a. Configure this machine directly
-make up-local
-
-# 2b. ...or configure a remote server over SSH
+make up-local            # on the server itself
+# or, from a laptop over SSH:
 cp ansible/inventory/hosts.example.yml ansible/inventory/hosts.yml && $EDITOR ansible/inventory/hosts.yml
-make ping
-make up
+make ping && make up
 ```
+
+Secrets (Tailscale auth key, Grafana password) are optional for the first run: see [docs/secrets.md](docs/secrets.md).
 
 Useful variations:
 
@@ -95,6 +121,7 @@ Useful variations:
 
 `make help` lists everything. Game servers are skipped until you set `game_servers_accept_tos: true`,
 because their setup scripts download the games and need you to accept the download terms.
+On the Windows laptop the game servers come from the Tinkering `setup.cmd` scripts and the `game_servers` role is skipped.
 
 ## What is in here
 
@@ -108,48 +135,56 @@ ansible/
     tailscale/                      Tailscale client, works against Headscale (vpn_provider var),
                                     metrics for node-exporter
     ollama/                         Ollama in Docker, model pulls, custom models from Modelfiles
-    game_servers/                   installs UT99, Tribes 2, Sauerbraten via github.com/brickbeef/Tinkering
+    game_servers/                   Linux only: installs UT99, Tribes 2, Sauerbraten via github.com/brickbeef/Tinkering
     observability/                  Prometheus, Alertmanager, Grafana, Loki, Alloy, node-exporter,
                                     cAdvisor, ollama-exporter, starter dashboards and alerts
 terraform/
   tailscale/                        tailnet ACL (policy as code) and a one-time bootstrap auth key
   grafana/                          extra dashboards and Grafana-managed alert rules
-scripts/                            bootstrap, compose checker, dashboard generator
-docs/                               secrets, Windows hosts, Phase 0 inventory, runbook, write-up outline
+windows/
+  setup.cmd, setup.ps1              Windows laptop bootstrap (WSL2, Tailscale, Ollama, exporters, firewall)
+scripts/                            bootstrap, compose checker, dashboard generator, Prometheus render for checks
+docs/                               windows-host, laptop-power, secrets, Phase 0 inventory, runbook, write-up outline
 ```
 
 ### Observability stack
 
 | Signal | Source | Notes |
 | --- | --- | --- |
-| Host metrics | node-exporter | CPU, memory, disk, network, systemd units, textfile collector |
+| Host metrics | node-exporter | The WSL2 VM (or the Linux server): CPU, memory, disk, network, systemd units, textfile collector |
+| Windows host metrics | windows_exporter (Windows service) | Windows CPU, memory, drives, network, services, processes |
+| GPU metrics | nvidia_gpu_exporter (Windows service) | GPU utilization, VRAM, temperature, power (RTX 4060) |
 | Container metrics | cAdvisor | Per-container CPU, memory, restarts |
 | Logs | Alloy -> Loki | Docker container logs and the systemd journal (covers game servers and tailscaled) |
 | LLM health | `ollama-exporter` (this repo) | API up, latency, loaded models, VRAM, plus an optional synthetic probe for tokens/s |
 | VPN health | `tailscale metrics write` -> textfile | Needs Tailscale 1.78 or newer |
-| Alerts | Prometheus rules -> Alertmanager | Host down, disk almost full or filling fast, container restart loop, Ollama down or slow, and a `Watchdog` heartbeat |
+| Alerts | Prometheus rules -> Alertmanager | Host down, Windows host down, disk almost full or filling fast, container restart loop, Ollama down or slow, GPU temperature high, GPU exporter down, and a `Watchdog` heartbeat |
 | Dashboards | Grafana, provisioned from files | `Homelab overview`, `Ollama` |
 
 Honest limits: the Ollama numbers come from a synthetic probe, not real client traffic; real per-request
 tracing is a Phase 3 item. A one-box lab cannot alert on its own death, so the `Watchdog` alert is meant
-to feed an external dead-man's-switch (see the [runbook](docs/runbook.md)).
+to feed an external dead-man's-switch (see the [runbook](docs/runbook.md)). On a laptop that sleeps, that heartbeat stops
+every night; see [docs/laptop-power.md](docs/laptop-power.md) for how the Watchdog is treated.
 
 ## Roadmap
 
-- [x] **Phase 0: inventory and bootstrap.** Repo scaffold, tooling, CI, decisions written down.
-  Remaining: fill in [docs/phase0-inventory.md](docs/phase0-inventory.md) from the real host.
-- [ ] **Phase 1: base host and Docker (Ansible).** Run `common` and `docker` against the real server, fix what
-  the real OS teaches us, add SSH hardening and a backup of `/opt/homelab` state.
-  Exit test: a fresh VM goes from nothing to "Docker running, firewall on" with one command, twice, with no changes on the second run.
-- [ ] **Phase 2: services as code.** Tailscale or Headscale join, Ollama with the real model and Modelfile,
-  game servers, per-game health checks. Terraform owns the tailnet policy.
-  Exit test: destroy the VM, rebuild it, and all services are back and reachable over the tailnet.
-- [ ] **Phase 3: observability.** Deploy the stack on the real host, confirm every target is up, wire up real Ollama request
-  metrics (reverse proxy or OpenTelemetry in front of Ollama), game-server probes, log-based alerts.
+Windows-first, with a Linux server as the later migration target.
+
+- [x] **Phase 0: inventory and bootstrap.** Repo scaffold, tooling, CI, Windows bootstrap script, decisions written down.
+  Remaining: fill in [docs/phase0-inventory.md](docs/phase0-inventory.md) from the real laptop.
+- [ ] **Phase 1: Windows host and WSL2 base.** Run `windows\setup.cmd` on the laptop and `make up-local` in WSL2 Ubuntu (`common`, `docker`).
+  Fix what the real machine teaches us. Set up power settings and backups of state.
+  Exit test: a clean run of both scripts gets WSL, Docker, Tailscale, Ollama and the exporters installed, and a second run changes nothing.
+- [ ] **Phase 2: services.** Ollama on Windows with the real model and Modelfile, Tailscale signed in, game servers through the Tinkering
+  `setup.cmd` scripts. Terraform owns the tailnet policy.
+  Exit test: after a reboot, Ollama answers from WSL, the tailnet works, and the game servers are reachable.
+- [ ] **Phase 3: observability.** Deploy the stack in WSL, confirm every target is up (`windows`, `gpu`, `ollama`, containers),
+  real Ollama request metrics, a Windows game-server probe, log-based alerts.
   Exit test: every service has at least one metric and one alert.
-- [ ] **Phase 4: alerts, dashboards, write-up.** Tune thresholds from real data, route alerts to a phone, set up the
-  dead-man's-switch, run failure drills (fill the disk, kill a container, take the VPN down), publish the write-up.
-  Exit test: each drill produces the alert and dashboard evidence described in [docs/portfolio-writeup.md](docs/portfolio-writeup.md).
+- [ ] **Phase 4: alerts, dashboards, write-up.** Tune thresholds from real data (GPU temperature, disk), route alerts to a phone,
+  decide how to handle the Watchdog on a laptop, run failure drills, publish the write-up.
+- [ ] **Phase 5: migration to a Linux server.** Switch `host_platform: linux` and `ollama_mode: docker`, move Tailscale, Ollama and the
+  game servers to Linux, compare before and after (uptime, gaps from sleep, GPU behaviour). This migration is a portfolio story of its own.
 
 ## Portfolio write-up checklist
 
@@ -171,7 +206,8 @@ to feed an external dead-man's-switch (see the [runbook](docs/runbook.md)).
 - **Docker Compose, not Kubernetes, for now.** One host does not need an orchestrator. A k3s version is a possible follow-up project.
 - **Prometheus + Loki + Grafana + Alloy** are the common open-source stack, so the skills transfer to any employer's setup.
 - **Pinned image versions** in `observability_images`; bump them on purpose.
-- **Windows host?** This targets Linux. See [docs/windows-host.md](docs/windows-host.md) for what changes under WSL2 or Docker Desktop.
+- **Windows-first.** The Windows side is PowerShell (native installers, services, firewall); the Linux side inside WSL2 is Ansible.
+  See [docs/windows-host.md](docs/windows-host.md). The same Ansible code targets a Linux server with `host_platform: linux`.
 
 ## Security rules for this repo
 

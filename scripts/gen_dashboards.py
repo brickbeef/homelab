@@ -75,6 +75,28 @@ p.append({
     "targets": [{"expr": '{job=~"docker|systemd-journal"} |~ "(?i)(error|warn|fail|panic|fatal)"', "refId": "A", "datasource": DS_L}],
     "options": {"showTime": True, "wrapLogMessage": True, "sortOrder": "Descending", "enableLogDetails": True},
 })
+p.append(row("Windows host (windows_exporter, Windows laptop only)", 50))
+WINCPU = '100 * sum(rate(windows_cpu_time_seconds_total{mode!="idle"}[5m])) / sum(rate(windows_cpu_time_seconds_total[5m]))'
+WINMEM = '100 * (1 - windows_memory_available_bytes / windows_memory_physical_total_bytes)'
+WINDSK = '100 * max(1 - windows_logical_disk_free_bytes{volume=~"[A-Z]:"} / windows_logical_disk_size_bytes{volume=~"[A-Z]:"})'
+p.append(stat("Windows up", 'up{job="windows"}', 0, 51, thresholds=red_green_up, mappings=updown))
+p.append(stat("Windows CPU use", WINCPU, 4, 51, unit="percent", thresholds=pct_thresh))
+p.append(stat("Windows memory use", WINMEM, 8, 51, unit="percent", thresholds=pct_thresh))
+p.append(stat("Fullest Windows drive", WINDSK, 12, 51, unit="percent", thresholds=pct_thresh))
+p.append(stat("Windows uptime", 'time() - windows_system_boot_time_timestamp', 16, 51, unit="s", w=8))
+p.append(ts("Windows CPU and memory %", [(WINCPU, "CPU"), (WINMEM, "memory")], 0, 55, unit="percent", minv=0, maxv=100))
+p.append(ts("Windows drive used %", [('100 * (1 - windows_logical_disk_free_bytes{volume=~"[A-Z]:"} / windows_logical_disk_size_bytes{volume=~"[A-Z]:"})', "{{volume}}")], 12, 55, unit="percent", minv=0, maxv=100))
+
+p.append(row("GPU (nvidia_gpu_exporter on the Windows laptop, RTX 4060 8 GB)", 63))
+temp_thresh = [{"color": "green", "value": None}, {"color": "orange", "value": 75}, {"color": "red", "value": 85}]
+p.append(stat("GPU up", 'up{job="gpu"}', 0, 64, thresholds=red_green_up, mappings=updown))
+p.append(stat("GPU utilization", '100 * max(nvidia_smi_utilization_gpu_ratio)', 4, 64, unit="percent"))
+p.append(stat("VRAM used", 'max(nvidia_smi_memory_used_bytes)', 8, 64, unit="bytes"))
+p.append(stat("VRAM used %", '100 * max(nvidia_smi_memory_used_bytes / nvidia_smi_memory_total_bytes)', 12, 64, unit="percent", thresholds=pct_thresh))
+p.append(stat("GPU temperature", 'max(nvidia_smi_temperature_gpu)', 16, 64, unit="celsius", thresholds=temp_thresh))
+p.append(stat("GPU power", 'max(nvidia_smi_power_draw_watts)', 20, 64, unit="watt"))
+p.append(ts("GPU utilization and VRAM %", [('100 * nvidia_smi_utilization_gpu_ratio', "utilization {{name}}"), ('100 * nvidia_smi_memory_used_bytes / nvidia_smi_memory_total_bytes', "VRAM % {{name}}")], 0, 68, unit="percent", minv=0, maxv=100))
+p.append(ts("GPU temperature and power", [('nvidia_smi_temperature_gpu', "temperature C {{name}}"), ('nvidia_smi_power_draw_watts', "power W {{name}}")], 12, 68))
 overview = dash("homelab-overview", "Homelab overview", ["homelab"], p)
 
 q = []
@@ -96,6 +118,9 @@ q.append({
     "targets": [{"expr": '{compose_service="ollama"}', "refId": "A", "datasource": DS_L}],
     "options": {"showTime": True, "wrapLogMessage": True, "sortOrder": "Descending"},
 })
+q.append(row("GPU (nvidia_gpu_exporter, Windows laptop)", 29))
+q.append(ts("GPU utilization vs Ollama generation speed", [('100 * nvidia_smi_utilization_gpu_ratio', "GPU utilization %"), ('ollama_probe_tokens_per_second', "probe tokens/s {{model}}")], 0, 30))
+q.append(ts("VRAM used vs Ollama loaded-model VRAM", [('nvidia_smi_memory_used_bytes', "GPU VRAM used (all processes)"), ('sum(ollama_loaded_model_vram_bytes)', "Ollama loaded models")], 12, 30, unit="bytes"))
 ollama = dash("homelab-ollama", "Ollama", ["homelab", "llm"], q)
 
 for name, d in (("homelab-overview", overview), ("homelab-ollama", ollama)):

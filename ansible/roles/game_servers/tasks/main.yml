@@ -1,75 +1,86 @@
 ---
-- name: Check the firewall scope setting
-  ansible.builtin.assert:
-    that: game_servers_open_to in ['tailscale', 'lan', 'any']
-    quiet: true
-
-- name: Skip game servers until the download terms are accepted
+- name: Skip game servers on the Windows laptop
   ansible.builtin.debug:
     msg: >-
-      Game servers skipped. The setup scripts download the games and need you to accept their
-      terms. Set game_servers_accept_tos: true to continue.
-  when: not (game_servers_accept_tos | bool)
+      host_platform is "windows": game servers are installed on the Windows side with the
+      setup.cmd scripts in github.com/brickbeef/Tinkering (ut99-tdm-server, tribes2-server,
+      sauerbraten-server). This Linux role is only used on a Linux server.
+  when: host_platform == 'windows'
 
-- name: Install game servers
-  when: game_servers_accept_tos | bool
+- name: Install game servers (Linux)
+  when: host_platform != 'windows'
   block:
-    - name: Clone the Tinkering repo (public; holds the per-game setup scripts)
-      ansible.builtin.git:
-        repo: "{{ game_servers_repo }}"
-        dest: "{{ game_servers_checkout }}"
-        version: "{{ game_servers_repo_version }}"
-        update: true
-      register: game_servers_clone
+    - name: Check the firewall scope setting
+      ansible.builtin.assert:
+        that: game_servers_open_to in ['tailscale', 'lan', 'any']
+        quiet: true
 
-    - name: Run each enabled game's Linux setup (skipped when its service already exists)
-      ansible.builtin.command:
-        argv:
-          - "{{ game_servers_checkout }}/{{ item.value.dir }}/linux/setup.sh"
-          - --accept-tos
-        creates: "/etc/systemd/system/{{ item.value.service }}.service"
-      loop: "{{ game_servers | dict2items | selectattr('value.enabled') | list }}"
-      loop_control:
-        label: "{{ item.key }}"
-      # The scripts print generated passwords once; they are also saved by the scripts in each
-      # game's config/local.env on the host. Read them there, not from Ansible output.
-      no_log: true
+    - name: Skip game servers until the download terms are accepted
+      ansible.builtin.debug:
+        msg: >-
+          Game servers skipped. The setup scripts download the games and need you to accept their
+          terms. Set game_servers_accept_tos: true to continue.
+      when: not (game_servers_accept_tos | bool)
 
-    - name: Open game ports on the Tailscale interface only
-      community.general.ufw:
-        rule: allow
-        interface: tailscale0
-        direction: in
-        port: "{{ item.1 | regex_replace('/.*$', '') }}"
-        proto: "{{ item.1 | regex_replace('^.*/', '') }}"
-        comment: "homelab {{ item.0.key }}"
-      loop: "{{ game_servers | dict2items | selectattr('value.enabled') | subelements('value.ports') }}"
-      loop_control:
-        label: "{{ item.0.key }} {{ item.1 }}"
-      when: game_servers_open_to == 'tailscale'
+    - name: Install game servers
+      when: game_servers_accept_tos | bool
+      block:
+        - name: Clone the Tinkering repo (public; holds the per-game setup scripts)
+          ansible.builtin.git:
+            repo: "{{ game_servers_repo }}"
+            dest: "{{ game_servers_checkout }}"
+            version: "{{ game_servers_repo_version }}"
+            update: true
+          register: game_servers_clone
 
-    - name: Open game ports to the LAN only
-      community.general.ufw:
-        rule: allow
-        src: "{{ game_servers_lan_cidr }}"
-        port: "{{ item.1 | regex_replace('/.*$', '') }}"
-        proto: "{{ item.1 | regex_replace('^.*/', '') }}"
-        comment: "homelab {{ item.0.key }}"
-      loop: "{{ game_servers | dict2items | selectattr('value.enabled') | subelements('value.ports') }}"
-      loop_control:
-        label: "{{ item.0.key }} {{ item.1 }}"
-      when: game_servers_open_to == 'lan'
+        - name: Run each enabled game's Linux setup (skipped when its service already exists)
+          ansible.builtin.command:
+            argv:
+              - "{{ game_servers_checkout }}/{{ item.value.dir }}/linux/setup.sh"
+              - --accept-tos
+            creates: "/etc/systemd/system/{{ item.value.service }}.service"
+          loop: "{{ game_servers | dict2items | selectattr('value.enabled') | list }}"
+          loop_control:
+            label: "{{ item.key }}"
+          # The scripts print generated passwords once; they are also saved by the scripts in each
+          # game's config/local.env on the host. Read them there, not from Ansible output.
+          no_log: true
 
-    - name: Open game ports to everyone (not recommended)
-      community.general.ufw:
-        rule: allow
-        port: "{{ item.1 | regex_replace('/.*$', '') }}"
-        proto: "{{ item.1 | regex_replace('^.*/', '') }}"
-        comment: "homelab {{ item.0.key }}"
-      loop: "{{ game_servers | dict2items | selectattr('value.enabled') | subelements('value.ports') }}"
-      loop_control:
-        label: "{{ item.0.key }} {{ item.1 }}"
-      when: game_servers_open_to == 'any'
+        - name: Open game ports on the Tailscale interface only
+          community.general.ufw:
+            rule: allow
+            interface: tailscale0
+            direction: in
+            port: "{{ item.1 | regex_replace('/.*$', '') }}"
+            proto: "{{ item.1 | regex_replace('^.*/', '') }}"
+            comment: "homelab {{ item.0.key }}"
+          loop: "{{ game_servers | dict2items | selectattr('value.enabled') | subelements('value.ports') }}"
+          loop_control:
+            label: "{{ item.0.key }} {{ item.1 }}"
+          when: game_servers_open_to == 'tailscale'
 
-# TODO(phase2): per-game healthchecks (systemd unit active + UDP query port answers) and export
-# them to Prometheus (a blackbox_exporter UDP probe, or a small textfile script).
+        - name: Open game ports to the LAN only
+          community.general.ufw:
+            rule: allow
+            src: "{{ game_servers_lan_cidr }}"
+            port: "{{ item.1 | regex_replace('/.*$', '') }}"
+            proto: "{{ item.1 | regex_replace('^.*/', '') }}"
+            comment: "homelab {{ item.0.key }}"
+          loop: "{{ game_servers | dict2items | selectattr('value.enabled') | subelements('value.ports') }}"
+          loop_control:
+            label: "{{ item.0.key }} {{ item.1 }}"
+          when: game_servers_open_to == 'lan'
+
+        - name: Open game ports to everyone (not recommended)
+          community.general.ufw:
+            rule: allow
+            port: "{{ item.1 | regex_replace('/.*$', '') }}"
+            proto: "{{ item.1 | regex_replace('^.*/', '') }}"
+            comment: "homelab {{ item.0.key }}"
+          loop: "{{ game_servers | dict2items | selectattr('value.enabled') | subelements('value.ports') }}"
+          loop_control:
+            label: "{{ item.0.key }} {{ item.1 }}"
+          when: game_servers_open_to == 'any'
+
+    # TODO(phase2): per-game healthchecks (systemd unit active + UDP query port answers) and export
+    # them to Prometheus (a blackbox_exporter UDP probe, or a small textfile script).

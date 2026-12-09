@@ -16,7 +16,7 @@
   "timezone": "browser",
   "panels": [
     {
-      "id": 21,
+      "id": 38,
       "type": "row",
       "title": "Ollama",
       "collapsed": false,
@@ -29,7 +29,7 @@
       "panels": []
     },
     {
-      "id": 22,
+      "id": 39,
       "type": "stat",
       "title": "API",
       "datasource": {
@@ -97,7 +97,7 @@
       }
     },
     {
-      "id": 23,
+      "id": 40,
       "type": "stat",
       "title": "Models installed",
       "datasource": {
@@ -149,7 +149,7 @@
       }
     },
     {
-      "id": 24,
+      "id": 41,
       "type": "stat",
       "title": "Models loaded",
       "datasource": {
@@ -201,7 +201,7 @@
       }
     },
     {
-      "id": 25,
+      "id": 42,
       "type": "stat",
       "title": "VRAM in use",
       "datasource": {
@@ -253,7 +253,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 43,
       "type": "stat",
       "title": "Probe tokens/s",
       "datasource": {
@@ -313,7 +313,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 44,
       "type": "stat",
       "title": "Last good probe",
       "datasource": {
@@ -365,7 +365,7 @@
       }
     },
     {
-      "id": 28,
+      "id": 45,
       "type": "timeseries",
       "title": "Generation speed (synthetic probe)",
       "datasource": {
@@ -410,7 +410,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 46,
       "type": "timeseries",
       "title": "Probe time breakdown",
       "datasource": {
@@ -473,7 +473,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 47,
       "type": "timeseries",
       "title": "API latency",
       "datasource": {
@@ -518,7 +518,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 48,
       "type": "timeseries",
       "title": "Loaded model memory",
       "datasource": {
@@ -572,7 +572,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 49,
       "type": "timeseries",
       "title": "Probe tokens generated (cumulative)",
       "datasource": {
@@ -617,7 +617,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 50,
       "type": "logs",
       "title": "Ollama logs",
       "datasource": {
@@ -644,6 +644,127 @@
         "showTime": true,
         "wrapLogMessage": true,
         "sortOrder": "Descending"
+      }
+    },
+    {
+      "id": 51,
+      "type": "row",
+      "title": "GPU (nvidia_gpu_exporter, Windows laptop)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 52,
+      "type": "timeseries",
+      "title": "GPU utilization vs Ollama generation speed",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "100 * nvidia_smi_utilization_gpu_ratio",
+          "legendFormat": "GPU utilization %",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "ollama_probe_tokens_per_second",
+          "legendFormat": "probe tokens/s {{model}}",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 53,
+      "type": "timeseries",
+      "title": "VRAM used vs Ollama loaded-model VRAM",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "nvidia_smi_memory_used_bytes",
+          "legendFormat": "GPU VRAM used (all processes)",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum(ollama_loaded_model_vram_bytes)",
+          "legendFormat": "Ollama loaded models",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
       }
     }
   ],

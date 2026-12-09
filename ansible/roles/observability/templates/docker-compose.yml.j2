@@ -115,9 +115,11 @@ services:
     image: homelab/ollama-exporter:local
     restart: unless-stopped
     environment:
-      OLLAMA_URL: http://ollama:11434
+      OLLAMA_URL: "{{ observability_ollama_url }}"
       OLLAMA_PROBE_MODEL: ${OLLAMA_PROBE_MODEL:-}
       OLLAMA_PROBE_INTERVAL: ${OLLAMA_PROBE_INTERVAL:-300}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks: [default, homelab]
     logging: *default-logging
 

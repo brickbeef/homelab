@@ -1,0 +1,135 @@
+# Managed by Ansible (role: observability). Edit the role, not this file.
+name: observability
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  prometheus:
+    image: {{ observability_images.prometheus }}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time={{ observability_retention_time }}
+      - --web.enable-lifecycle
+    ports:
+      - "{{ observability_bind }}:{{ observability_prometheus_port }}:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    logging: *default-logging
+
+  alertmanager:
+    image: {{ observability_images.alertmanager }}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "{{ observability_bind }}:{{ observability_alertmanager_port }}:9093"
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    logging: *default-logging
+
+  grafana:
+    image: {{ observability_images.grafana }}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/homelab-overview.json
+    ports:
+      - "{{ observability_bind }}:{{ observability_grafana_port }}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus, loki]
+    logging: *default-logging
+
+  loki:
+    image: {{ observability_images.loki }}
+    restart: unless-stopped
+    command: [-config.file=/etc/loki/loki-config.yml]
+    volumes:
+      - ./loki:/etc/loki:ro
+      - loki-data:/loki
+    logging: *default-logging
+
+  alloy:
+    image: {{ observability_images.alloy }}
+    restart: unless-stopped
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on: [loki]
+    logging: *default-logging
+
+  node-exporter:
+    image: {{ observability_images.node_exporter }}
+    restart: unless-stopped
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+      - --collector.systemd
+    volumes:
+      - /:/host:ro,rslave
+      - {{ observability_textfile_dir }}:/textfile:ro
+      - /run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+    logging: *default-logging
+
+  cadvisor:
+    image: {{ observability_images.cadvisor }}
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    logging: *default-logging
+
+{% if observability_ollama_enabled | bool %}
+  # Turns Ollama's API into Prometheus metrics (Ollama has no /metrics endpoint of its own).
+  ollama-exporter:
+    build: ./ollama-exporter
+    image: homelab/ollama-exporter:local
+    restart: unless-stopped
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_PROBE_MODEL: ${OLLAMA_PROBE_MODEL:-}
+      OLLAMA_PROBE_INTERVAL: ${OLLAMA_PROBE_INTERVAL:-300}
+    networks: [default, homelab]
+    logging: *default-logging
+
+{% endif %}
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:
+  loki-data:
+  alloy-data:
+
+networks:
+  homelab:
+    name: {{ homelab_docker_network }}
+    external: true

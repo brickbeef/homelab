@@ -1,0 +1,52 @@
+---
+- name: Install base packages
+  ansible.builtin.apt:
+    name: "{{ common_packages + common_extra_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ homelab_timezone }}"
+
+- name: Create the homelab base directory
+  ansible.builtin.file:
+    path: "{{ homelab_base_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Enable unattended security upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+
+# TODO(phase1): SSH hardening (key-only auth, no root login) via a drop-in in
+# /etc/ssh/sshd_config.d. Verify you can still log in before applying it.
+
+- name: Firewall - default policies and SSH
+  when: common_ufw_enabled | bool
+  block:
+    - name: Allow SSH (rate limited)
+      community.general.ufw:
+        rule: limit
+        port: "{{ common_ssh_port | string }}"
+        proto: tcp
+    - name: Default deny incoming
+      community.general.ufw:
+        default: deny
+        direction: incoming
+    - name: Default allow outgoing
+      community.general.ufw:
+        default: allow
+        direction: outgoing
+    - name: Enable ufw
+      community.general.ufw:
+        state: enabled

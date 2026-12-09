@@ -1,0 +1,24 @@
+---
+# Builds one entry of ollama_custom_models: {name: my-llm, modelfile: "FROM ...\n..."}
+# A model that already exists is left alone. Change the name to rebuild with a new Modelfile.
+- name: Check whether the custom model exists
+  ansible.builtin.command: docker exec ollama ollama show {{ custom_model.name }}
+  register: ollama_custom_model_exists
+  changed_when: false
+  failed_when: false
+
+- name: Write the Modelfile
+  ansible.builtin.copy:
+    dest: "{{ ollama_dir }}/modelfiles/{{ custom_model.name }}.Modelfile"
+    content: "{{ custom_model.modelfile }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  when: ollama_custom_model_exists.rc != 0
+
+- name: Create the custom model
+  ansible.builtin.command: >-
+    docker exec ollama ollama create {{ custom_model.name }}
+    -f /modelfiles/{{ custom_model.name }}.Modelfile
+  when: ollama_custom_model_exists.rc != 0
+  changed_when: true

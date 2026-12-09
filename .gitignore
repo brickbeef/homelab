@@ -1,0 +1,38 @@
+# Secrets and local state: never commit these
+.env
+*.env
+!*.env.example
+.secrets/
+ansible/.secrets/
+ansible/inventory/hosts.yml
+ansible/inventory/group_vars/all/vault.yml
+.vault-pass
+.vault_pass*
+*.pem
+*.key
+id_*
+*.retry
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+
+# Python / tooling
+.venv/
+__pycache__/
+.ansible/
+.cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

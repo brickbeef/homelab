@@ -1,0 +1,30 @@
+# Managed by Ansible (role: observability)
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: [alertname, instance]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # The Watchdog alert always fires. It is only useful when sent to an external
+    # dead-man's-switch (healthchecks.io, etc.), which tells you when this whole box is dead.
+    - matchers: [alertname = "Watchdog"]
+      receiver: "null"
+      repeat_interval: 5m
+
+receivers:
+  - name: "null"
+  - name: default
+{% if observability_alert_webhook_url | length > 0 %}
+    webhook_configs:
+      - url: "{{ observability_alert_webhook_url }}"
+        send_resolved: true
+{% endif %}
+
+inhibit_rules:
+  - source_matchers: [severity = "critical"]
+    target_matchers: [severity = "warning"]
+    equal: [alertname, instance]

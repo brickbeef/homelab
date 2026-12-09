@@ -1,0 +1,8 @@
+---
+tailscale_hostname: "{{ inventory_hostname }}"
+tailscale_auth_key: ""
+tailscale_advertise_tags: []
+tailscale_ssh: false
+tailscale_extra_args: []
+tailscale_metrics_textfile_dir: /var/lib/node_exporter/textfile
+tailscale_metrics_enabled: "{{ observability_enabled | default(true) }}"

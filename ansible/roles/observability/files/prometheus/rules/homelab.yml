@@ -1,0 +1,95 @@
+---
+groups:
+  - name: meta
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: Alerting pipeline heartbeat. Always firing by design.
+
+  - name: availability
+    rules:
+      - alert: TargetDown
+        expr: up{job!="ollama"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.instance }} is down"
+          description: Prometheus has not been able to scrape this target for 2 minutes.
+
+      - alert: HostDown
+        # The host's own exporter stopped answering. For a single-host lab this also fires if the
+        # whole box is off, but then nothing can notify you: pair it with the Watchdog
+        # dead-man's-switch (see docs/runbook.md).
+        expr: up{job="node"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Host exporter is down
+          description: node-exporter has been unreachable for 1 minute.
+
+  - name: resources
+    rules:
+      - alert: DiskAlmostFull
+        expr: |
+          (
+            node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|fuse.*",mountpoint!~"/(boot|run|snap)(/.*)?"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|fuse.*",mountpoint!~"/(boot|run|snap)(/.*)?"}
+          ) < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is over 90% full"
+          description: "{{ $labels.mountpoint }} has {{ $value | humanizePercentage }} free."
+
+      - alert: DiskFillingFast
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|fuse.*",mountpoint!~"/(boot|run|snap)(/.*)?"}[6h], 24 * 3600) < 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} will fill within 24 hours at the current rate"
+
+      - alert: HighMemoryUse
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.92
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Memory use above 92% for 10 minutes
+
+  - name: containers
+    rules:
+      - alert: ContainerRestarting
+        # cAdvisor reports the container start time. More than 2 changes in 15 minutes is a crash loop.
+        expr: changes(container_start_time_seconds{name!=""}[15m]) > 2
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} restarted {{ $value }} times in 15 minutes"
+
+  - name: ollama
+    rules:
+      - alert: OllamaDown
+        expr: ollama_up == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ollama API is not answering
+
+      - alert: OllamaSlowGeneration
+        # Only meaningful once observability_ollama_probe_model is set (synthetic probe).
+        expr: ollama_probe_tokens_per_second > 0 and ollama_probe_tokens_per_second < 5
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ollama is generating under 5 tokens/s on {{ $labels.model }}"

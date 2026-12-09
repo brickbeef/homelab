@@ -1,0 +1,96 @@
+---
+- name: Check the VPN provider setting
+  ansible.builtin.assert:
+    that:
+      - vpn_provider in ['tailscale', 'headscale']
+      - vpn_provider == 'tailscale' or headscale_server_url | length > 0
+    fail_msg: "vpn_provider must be tailscale or headscale, and headscale needs headscale_server_url."
+    quiet: true
+
+- name: Add the Tailscale apt signing key
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/{{ ansible_facts['distribution'] | lower }}/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mode: "0644"
+
+- name: Add the Tailscale apt repository
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/{{ ansible_facts['distribution'] | lower }}/{{ ansible_facts['distribution_release'] }}.tailscale-keyring.list"
+    dest: /etc/apt/sources.list.d/tailscale.list
+    mode: "0644"
+
+- name: Install Tailscale (the same client works against Headscale)
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+    update_cache: true
+
+- name: Make sure tailscaled is running, and on boot
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: Read the current node state
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+
+- name: Work out whether this node still needs to join the network
+  ansible.builtin.set_fact:
+    tailscale_needs_login: >-
+      {{ (tailscale_status.stdout | default('{}', true) | from_json).get('BackendState', 'NoState') != 'Running' }}
+
+- name: Join the network
+  when: tailscale_needs_login | bool
+  block:
+    - name: Require an auth key for first login
+      ansible.builtin.assert:
+        that: tailscale_auth_key | length > 0
+        fail_msg: >-
+          This node is not logged in and tailscale_auth_key is empty. Put vault_tailscale_auth_key
+          in inventory/group_vars/all/vault.yml (see docs/secrets.md), or run `tailscale up` by hand once.
+        quiet: true
+    - name: Run tailscale up
+      ansible.builtin.command:
+        argv: "{{ tailscale_up_args }}"
+      vars:
+        tailscale_up_args: >-
+          {{ ['tailscale', 'up', '--auth-key=' ~ tailscale_auth_key, '--hostname=' ~ tailscale_hostname]
+             + (['--login-server=' ~ headscale_server_url] if vpn_provider == 'headscale' else [])
+             + (['--advertise-tags=' ~ (tailscale_advertise_tags | join(','))] if tailscale_advertise_tags | length > 0 else [])
+             + (['--ssh'] if tailscale_ssh | bool else [])
+             + tailscale_extra_args }}
+      no_log: true
+      changed_when: true
+
+# TODO(phase2): self-hosted control plane. When vpn_provider is headscale, optionally run the
+# headscale server itself as a container (config, ACL file from terraform or a template, a
+# reverse proxy for TLS) in a separate `headscale` role.
+
+- name: Tailscale metrics for node-exporter (textfile collector)
+  when: tailscale_metrics_enabled | bool
+  block:
+    - name: Create the textfile collector directory
+      ansible.builtin.file:
+        path: "{{ tailscale_metrics_textfile_dir }}"
+        state: directory
+        mode: "0755"
+    - name: Install the metrics exporter service and timer
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "/etc/systemd/system/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: tailscale-metrics.service.j2, dest: tailscale-metrics.service }
+        - { src: tailscale-metrics.timer.j2, dest: tailscale-metrics.timer }
+      register: tailscale_metrics_units
+    - name: Enable the timer
+      ansible.builtin.systemd:
+        name: tailscale-metrics.timer
+        state: started
+        enabled: true
+        daemon_reload: "{{ tailscale_metrics_units is changed }}"

@@ -1,0 +1,82 @@
+---
+- name: Create the observability directory tree
+  ansible.builtin.file:
+    path: "{{ observability_dir }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - ""
+    - prometheus
+    - prometheus/rules
+    - alertmanager
+    - loki
+    - alloy
+    - grafana/provisioning/datasources
+    - grafana/provisioning/dashboards
+    - grafana/dashboards
+    - ollama-exporter
+
+- name: Create the node-exporter textfile directory (Tailscale and game-server metrics land here)
+  ansible.builtin.file:
+    path: "{{ observability_textfile_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Copy static configuration
+  ansible.builtin.copy:
+    src: "{{ item }}/"
+    dest: "{{ observability_dir }}/{{ item }}/"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - prometheus
+    - alloy
+    - grafana/provisioning
+    - grafana/dashboards
+    - ollama-exporter
+  register: observability_static
+  notify: Reload Prometheus
+
+- name: Render templated configuration
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ observability_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode | default('0644') }}"
+  loop:
+    - { src: docker-compose.yml.j2, dest: docker-compose.yml }
+    - { src: env.j2, dest: .env, mode: "0600" }
+    - { src: alertmanager.yml.j2, dest: alertmanager/alertmanager.yml }
+    - { src: loki-config.yml.j2, dest: loki/loki-config.yml }
+  register: observability_templated
+
+- name: Start (or update) the stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ observability_dir }}"
+    state: present
+    pull: missing
+    build: policy
+    recreate: "{{ 'always' if (observability_templated is changed) else 'auto' }}"
+
+- name: Wait for Grafana
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ observability_grafana_port }}/api/health"
+    status_code: 200
+  register: observability_grafana_health
+  until: observability_grafana_health.status == 200
+  retries: 30
+  delay: 5
+  changed_when: false
+
+- name: Show where to look
+  ansible.builtin.debug:
+    msg:
+      - "Grafana:      http://{{ observability_bind }}:{{ observability_grafana_port }} (user {{ observability_grafana_admin_user }})"
+      - "Prometheus:   http://{{ observability_bind }}:{{ observability_prometheus_port }}"
+      - "Alertmanager: http://{{ observability_bind }}:{{ observability_alertmanager_port }}"
+      - "Admin password is in ansible/.secrets/grafana_admin_password on the control node unless set in the vault."
+      - "Reach it from other devices with: tailscale serve --bg {{ observability_grafana_port }}"

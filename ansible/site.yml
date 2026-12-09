@@ -1,0 +1,33 @@
+---
+# One playbook for the whole lab. Run with `make up`, or one phase at a time with tags:
+#   make up TAGS=base | docker | vpn | ollama | games | observability
+- name: Homelab - base host, services and observability
+  hosts: homelab
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Check this is a supported OS
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Debian'
+        fail_msg: >-
+          Only Debian and Ubuntu hosts are supported. On a Windows host, run this inside
+          WSL2 or a Linux VM; see docs/windows-host.md.
+        quiet: true
+      tags: [always]
+  roles:
+    - role: common
+      tags: [base, common]
+    - role: docker
+      tags: [base, docker]
+    - role: tailscale
+      when: tailscale_enabled | bool
+      tags: [vpn, tailscale]
+    - role: ollama
+      when: ollama_enabled | bool
+      tags: [ollama]
+    - role: game_servers
+      tags: [games]
+    - role: observability
+      when: observability_enabled | bool
+      tags: [observability]

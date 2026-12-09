@@ -1,0 +1,21 @@
+---
+extends: default
+
+ignore: |
+  .venv/
+  .terraform/
+  .ansible/
+
+rules:
+  line-length:
+    max: 160
+    level: warning
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: disable
+  document-start: enable
+  braces:
+    max-spaces-inside: 1

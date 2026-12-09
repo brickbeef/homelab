@@ -1,0 +1,8 @@
+---
+- name: Reload Prometheus
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ observability_prometheus_port }}/-/reload"
+    method: POST
+    status_code: 200
+  failed_when: false
+  changed_when: true

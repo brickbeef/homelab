@@ -1,0 +1,76 @@
+---
+# Global settings. Override in inventory/group_vars/all/local.yml (gitignored if you
+# keep it out of git) or on the command line with -e. Secrets go in vault.yml only.
+
+homelab_base_dir: /opt/homelab
+homelab_timezone: Etc/UTC
+homelab_docker_network: homelab
+
+# ---- common ----
+common_extra_packages: []
+common_ufw_enabled: true
+common_ssh_port: 22
+
+# ---- VPN: "tailscale" (hosted control plane) or "headscale" (self-hosted) ----
+vpn_provider: tailscale
+tailscale_enabled: true
+tailscale_hostname: "{{ inventory_hostname }}"
+tailscale_advertise_tags: []                 # e.g. ["tag:server"]; the tag must exist in the ACL
+tailscale_ssh: false
+tailscale_extra_args: []
+# Only needed when vpn_provider is headscale, e.g. https://headscale.example.invalid
+headscale_server_url: ""
+# Stored in vault.yml. See vault.example.yml.
+tailscale_auth_key: "{{ vault_tailscale_auth_key | default('') }}"
+
+# ---- Ollama ----
+ollama_enabled: true
+ollama_gpu: none                             # none | nvidia
+ollama_image: ollama/ollama:latest           # pin a version tag when you settle on one
+ollama_listen: 127.0.0.1:11434               # host side of the published port
+ollama_models: []                            # e.g. ["llama3.2:3b"]; pulled on first run
+ollama_custom_models: []                     # [{name: my-llm, modelfile: "FROM llama3.2:3b\nSYSTEM ..."}]
+
+# ---- Game servers (installed by scripts in github.com/brickbeef/Tinkering) ----
+game_servers_repo: https://github.com/brickbeef/Tinkering.git
+game_servers_repo_version: main
+game_servers_accept_tos: false               # set true to confirm the EULA/download terms for the games below
+game_servers_open_to: tailscale              # tailscale | lan | any
+game_servers_lan_cidr: 192.168.0.0/16
+game_servers:
+  ut99:
+    enabled: true
+    dir: ut99-tdm-server
+    service: ut99-tdm
+    ports: ["7777:7779/udp", "8777/udp"]
+  tribes2:
+    enabled: true
+    dir: tribes2-server
+    service: tribes2
+    ports: ["28000/udp"]
+  sauerbraten:
+    enabled: true
+    dir: sauerbraten-server
+    service: sauerbraten
+    ports: ["28785:28786/udp"]
+
+# ---- Observability ----
+observability_enabled: true
+observability_dir: "{{ homelab_base_dir }}/observability"
+# Where Grafana/Prometheus/Alertmanager are published on the host. Keep loopback and
+# reach them through `tailscale serve`, or set to the host's tailnet IP.
+observability_bind: 127.0.0.1
+observability_grafana_port: 3000
+observability_prometheus_port: 9090
+observability_alertmanager_port: 9093
+observability_retention_time: 30d
+observability_loki_retention: 720h
+observability_grafana_admin_user: admin
+observability_grafana_admin_password: >-
+  {{ vault_grafana_admin_password
+     | default(lookup('ansible.builtin.password', playbook_dir ~ '/.secrets/grafana_admin_password length=28 chars=ascii_letters,digits')) }}
+# Optional: an ntfy/Discord-compatible/other webhook for Alertmanager. Leave empty for none.
+observability_alert_webhook_url: "{{ vault_alert_webhook_url | default('') }}"
+# Ollama probe. The synthetic generation measures latency and tokens/sec; it spends a little GPU/CPU.
+observability_ollama_probe_model: ""         # e.g. llama3.2:3b; empty disables the synthetic generation
+observability_ollama_probe_interval: 300

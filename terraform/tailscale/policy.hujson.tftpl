@@ -1,0 +1,28 @@
+// Tailnet policy managed by Terraform (terraform/tailscale). Default is least privilege:
+// members reach game ports on the server; only admins reach everything else, including SSH and dashboards.
+{
+  "tagOwners": {
+    "${server_tag}": [%{ for i, u in admin_users ~}"${u}"%{ if i < length(admin_users) - 1 },%{ endif }%{ endfor ~}],
+  },
+
+  "acls": [
+    // Admins can reach everything on the tailnet.
+    {"action": "accept", "src": [%{ for i, u in admin_users ~}"${u}"%{ if i < length(admin_users) - 1 },%{ endif }%{ endfor ~}], "dst": ["*:*"]},
+
+    // Any signed-in member of this tailnet can use the game servers.
+    {"action": "accept", "src": ["autogroup:member"], "dst": [%{ for i, p in game_ports ~}"${server_tag}:${p}"%{ if i < length(game_ports) - 1 },%{ endif }%{ endfor ~}]},
+  ],
+
+  "ssh": [
+    {
+      "action": "check",
+      "src":    [%{ for i, u in admin_users ~}"${u}"%{ if i < length(admin_users) - 1 },%{ endif }%{ endfor ~}],
+      "dst":    ["${server_tag}"],
+      "users":  ["autogroup:nonroot"],
+    },
+  ],
+
+  "tests": [
+    {"src": "${admin_users[0]}", "accept": [%{ for i, p in game_ports ~}"${server_tag}:${p}"%{ if i < length(game_ports) - 1 },%{ endif }%{ endfor ~}]},
+  ],
+}

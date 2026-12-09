@@ -1,0 +1,64 @@
+---
+- name: Create the Ollama directory
+  ansible.builtin.file:
+    path: "{{ ollama_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# TODO(phase2): for ollama_gpu == nvidia, install nvidia-container-toolkit and run
+# `nvidia-ctk runtime configure --runtime=docker`, then restart Docker. Left manual until the
+# host's GPU and driver are known (see docs/phase0-inventory.md).
+- name: Check GPU settings
+  ansible.builtin.assert:
+    that: ollama_gpu in ['none', 'nvidia']
+    fail_msg: "ollama_gpu must be none or nvidia (AMD/ROCm and Intel are not wired up yet)."
+    quiet: true
+
+- name: Create the Modelfiles directory
+  ansible.builtin.file:
+    path: "{{ ollama_dir }}/modelfiles"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the Ollama compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ ollama_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  register: ollama_compose
+
+- name: Start Ollama
+  community.docker.docker_compose_v2:
+    project_src: "{{ ollama_dir }}"
+    state: present
+    pull: missing
+    recreate: "{{ 'always' if ollama_compose is changed else 'auto' }}"
+
+- name: Wait for the Ollama API
+  ansible.builtin.uri:
+    url: "http://{{ ollama_listen }}/api/version"
+    status_code: 200
+  register: ollama_ready
+  until: ollama_ready.status == 200
+  retries: 30
+  delay: 2
+  changed_when: false
+
+- name: Pull configured models
+  ansible.builtin.command: docker exec ollama ollama pull {{ item }}
+  loop: "{{ ollama_models }}"
+  register: ollama_pull
+  changed_when: "'up to date' not in ollama_pull.stdout"
+
+- name: Build custom models from Modelfiles
+  ansible.builtin.include_tasks: custom_model.yml
+  loop: "{{ ollama_custom_models }}"
+  loop_control:
+    loop_var: custom_model
+    label: "{{ custom_model.name }}"

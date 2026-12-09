@@ -1,0 +1,24 @@
+---
+observability_dir: "{{ homelab_base_dir }}/observability"
+observability_bind: 127.0.0.1
+observability_grafana_port: 3000
+observability_prometheus_port: 9090
+observability_alertmanager_port: 9093
+observability_retention_time: 30d
+observability_loki_retention: 720h
+observability_grafana_admin_user: admin
+observability_grafana_admin_password: ""
+observability_alert_webhook_url: ""
+observability_ollama_probe_model: ""
+observability_ollama_probe_interval: 300
+observability_ollama_enabled: "{{ ollama_enabled | default(false) }}"
+observability_textfile_dir: /var/lib/node_exporter/textfile
+# Pinned images. Bump deliberately (Renovate/Dependabot is a Phase 4 idea).
+observability_images:
+  prometheus: prom/prometheus:v3.5.0
+  alertmanager: prom/alertmanager:v0.28.1
+  grafana: grafana/grafana:12.1.0
+  loki: grafana/loki:3.5.3
+  alloy: grafana/alloy:v1.10.0
+  node_exporter: prom/node-exporter:v1.9.1
+  cadvisor: gcr.io/cadvisor/cadvisor:v0.52.1

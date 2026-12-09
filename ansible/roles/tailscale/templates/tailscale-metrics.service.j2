@@ -1,0 +1,10 @@
+# Managed by Ansible (role: tailscale)
+[Unit]
+Description=Write Tailscale client metrics for node-exporter
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+# Needs tailscale 1.78+. `tailscale metrics write` writes Prometheus text format atomically enough
+# for the textfile collector; write to a temp file, then rename.
+ExecStart=/bin/sh -c 'tailscale metrics write {{ tailscale_metrics_textfile_dir }}/tailscale.prom.tmp && mv {{ tailscale_metrics_textfile_dir }}/tailscale.prom.tmp {{ tailscale_metrics_textfile_dir }}/tailscale.prom'

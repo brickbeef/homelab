@@ -1,0 +1,32 @@
+# Managed by Ansible (role: ollama)
+name: ollama
+
+services:
+  ollama:
+    image: {{ ollama_image }}
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "{{ ollama_listen }}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+      - ./modelfiles:/modelfiles:ro
+    networks:
+      - homelab
+{% if ollama_gpu == 'nvidia' %}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+{% endif %}
+
+volumes:
+  ollama-data:
+
+networks:
+  homelab:
+    name: {{ homelab_docker_network }}
+    external: true

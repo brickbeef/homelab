@@ -1,0 +1,9 @@
+---
+profile: production
+exclude_paths:
+  - .venv/
+  - .github/
+  - terraform/
+skip_list: []
+warn_list:
+  - experimental

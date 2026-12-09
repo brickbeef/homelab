@@ -1,0 +1,6 @@
+---
+# Copy to vault.yml, fill in, then encrypt: ansible-vault encrypt inventory/group_vars/all/vault.yml
+# vault.yml is gitignored. Placeholders only in this file.
+vault_tailscale_auth_key: "tskey-auth-REPLACE-ME"        # reusable=false, tagged, short expiry
+vault_grafana_admin_password: "REPLACE-ME"
+vault_alert_webhook_url: ""

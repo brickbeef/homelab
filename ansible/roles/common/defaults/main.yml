@@ -1,0 +1,16 @@
+---
+common_packages:
+  - ca-certificates
+  - curl
+  - git
+  - gnupg
+  - jq
+  - htop
+  - ufw
+  - unattended-upgrades
+  - python3-apt
+common_extra_packages: []
+common_ufw_enabled: true
+common_ssh_port: 22
+# Shared variables (homelab_*, vpn_provider, headscale_server_url, game_servers) live in
+# inventory/group_vars/all/main.yml.

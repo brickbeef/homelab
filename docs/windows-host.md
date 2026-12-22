@@ -13,7 +13,8 @@ A Linux home server is a later migration target. The same Ansible code supports 
 
 1. **Windows side.** Right-click `windows\setup.cmd` and choose *Run as administrator*. It is idempotent, logs to
    `%LOCALAPPDATA%\homelab\setup.log`, and pauses at the end so you can read errors.
-   Add `-MirroredNetworking` (PowerShell: `.\setup.ps1 -MirroredNetworking`) to also set WSL mirrored networking.
+   It sets WSL mirrored networking by default (Windows 11 22H2 or newer). Add `-NatNetworking`
+   (PowerShell: `.\setup.ps1 -NatNetworking`) to leave WSL networking unchanged. `-MirroredNetworking` still works and does nothing extra.
    If WSL or Ubuntu was just installed, restart, open Ubuntu once and create your Linux user.
 2. **Sign in to Tailscale** from the tray icon.
 3. **WSL side.** In Ubuntu: `git clone <this repo> homelab && cd homelab && make up-local`.
@@ -25,6 +26,9 @@ A Linux home server is a later migration target. The same Ansible code supports 
 
 - Checks that **winget** exists. Without it, Tailscale and Ollama are skipped with a hint; WSL and the exporters do not need winget.
 - Enables **WSL2** and installs **Ubuntu** (`wsl --install -d Ubuntu --no-launch`). Skipped if an Ubuntu distro exists.
+- Sets **`networkingMode=mirrored`** in `%USERPROFILE%\.wslconfig` on Windows 11 22H2 (build 22621) or newer, unless `-NatNetworking`
+  is passed. If `.wslconfig` already exists it is backed up to `.wslconfig.homelab-backup` first, and a different
+  `networkingMode` already set there is left alone. Run `wsl --shutdown` once afterwards to apply it.
 - Installs **Tailscale for Windows** (`winget install Tailscale.Tailscale`) and reports whether it is signed in. It never handles your login.
 - Installs **Ollama for Windows** (`winget install Ollama.Ollama`) and sets `OLLAMA_HOST=0.0.0.0:11434` for your user so WSL can reach it in NAT mode.
   Restart Ollama from the tray after this.
@@ -33,21 +37,30 @@ A Linux home server is a later migration target. The same Ansible code supports 
 - Adds Windows Firewall rules named `homelab ...` for TCP 9182, 9835 and 11434, allowing only `127.0.0.1`, the WSL adapter subnet and the
   Tailscale range (100.64.0.0/10). Re-running refreshes the WSL subnet. Game server ports are left to the Tinkering scripts.
 
-Options: `-SkipWsl`, `-SkipTailscale`, `-SkipOllama`, `-SkipExporters`, `-SkipFirewall`.
+Options: `-NatNetworking`, `-MirroredNetworking` (default, kept for compatibility), `-SkipWsl`, `-SkipTailscale`, `-SkipOllama`,
+`-SkipExporters`, `-SkipFirewall`.
 
 ## How WSL reaches Windows
 
 Prometheus and the `ollama-exporter` run in Docker inside WSL, so they need a route to the Windows side.
 
-1. **Mirrored networking (preferred, Windows 11 22H2 or newer).** In `%USERPROFILE%\.wslconfig`:
+1. **Mirrored networking (default here, set by `windows\setup.cmd`; Windows 11 22H2 or newer).** In `%USERPROFILE%\.wslconfig`:
    ```ini
    [wsl2]
    networkingMode=mirrored
    ```
-   Then `wsl --shutdown`. WSL shares the Windows network: `localhost` in WSL is the Windows `localhost`.
+   Then `wsl --shutdown`. WSL shares the Windows network: `localhost` in WSL is the Windows `localhost`, and there is no
+   separate WSL virtual network whose address changes after a reboot.
    From a Docker container, `localhost` is the container itself, so the stack uses `host.docker.internal`
    (mapped to the Docker host gateway) instead.
-2. **NAT mode (default).** WSL has its own virtual network. The Windows host is the default gateway inside WSL:
+
+   Firewall: with mirrored networking, connections from WSL and its containers to Windows services arrive on the
+   Windows loopback or from an address the existing `homelab ...` rules already allow (`127.0.0.1`, the WSL subnet if one
+   exists, and Tailscale). The rules are unchanged. If the `windows`, `gpu` or `ollama` targets stay down after
+   `wsl --shutdown`, check those rules and, on Windows 11, the Hyper-V firewall
+   (`Get-NetFirewallHyperVVMSetting -PolicyStore ActiveStore`). Fallback: set `windows_host_reach: gateway`, or go back to
+   NAT by removing the `networkingMode=mirrored` line and running `wsl --shutdown`.
+2. **NAT mode (WSL default, used if mirrored networking is off).** WSL has its own virtual network. The Windows host is the default gateway inside WSL:
    `ip -4 route show default`. The gateway IP can change after a reboot, so re-run `make up-local` if targets go down.
 
 The observability role detects this automatically (`windows_host_reach: auto`): it tries Ollama on `localhost`, otherwise
@@ -55,16 +68,34 @@ uses the gateway IP. Force it with `windows_host_reach: localhost` or `gateway`.
 
 ## Game servers on Windows
 
-On Windows the game servers (UT99, Tribes 2, Sauerbraten) are installed with their own `windows\setup.cmd` in
-[brickbeef/Tinkering](https://github.com/brickbeef/Tinkering). The Ansible `game_servers` role is **skipped** when
-`host_platform: windows`. Monitoring them is a stub for now (see TODO in the observability role): a small PowerShell probe that
-checks the game process and does a UDP query, exposed as Prometheus metrics.
+All three game servers from [brickbeef/Tinkering](https://github.com/brickbeef/Tinkering) are part of the lab:
+**UT99**, **Tribes 2** and **Sauerbraten**. Daggerfall Unity is single-player, so it has no server and is not monitored.
+
+| Server | Windows setup | Server process | Ports |
+| --- | --- | --- | --- |
+| UT99 TDM | `ut99-tdm-server\windows\setup.cmd` | `ucc.exe` | UDP 7777-7779, 8777 |
+| Tribes 2 | `tribes2-server\windows\setup.cmd` | `Tribes2.exe` | UDP 28000 |
+| Sauerbraten | `sauerbraten-server\windows\setup.cmd` | `sauerbraten.exe -d` | UDP 28785-28786 |
+
+On Windows they are installed with those `setup.cmd` scripts and started or stopped from their desktop icons.
+The Ansible `game_servers` role is **skipped** when `host_platform: windows`; on a Linux server it installs all three.
+
+Monitoring: `windows_exporter` already collects per-process metrics (`process` collector). Prometheus turns them into
+`homelab:game_server_running{game="ut99"|"tribes2"|"sauerbraten"}` (1 = running, 0 = not), and the informational alert
+`GameServerNotRunning` shows in the Alertmanager UI if one has been stopped for 30 minutes while Windows is up.
+It does not notify, because the servers are started by hand and are often off on purpose. Notes:
+
+- The process label is the executable name without `.exe`. If a server runs under a different executable name, its
+  recording rule in `ansible/roles/observability/files/prometheus/rules/homelab.yml` needs that name.
+- `Tribes2.exe` is both the dedicated server and the game client, so playing Tribes 2 counts as running.
+- A UDP query probe (players, map) is still a Phase 3 item.
 
 ## GPU and Ollama
 
 - `ollama_mode: windows_native` (default): Ollama runs on Windows and uses the 4060. The `ollama` role does nothing.
 - `ollama_mode: docker`: Ollama runs in a container managed by the `ollama` role (Linux server later). GPU in Docker on WSL needs the
   NVIDIA Container Toolkit and is not wired up.
+- Default model: `qwen2.5:7b`, plus the starter custom model `homelab-assistant`. See [ollama-model.md](ollama-model.md).
 - The 4060 laptop GPU has 8 GB VRAM. Models that fit in 8 GB (roughly 7-8B parameters at 4-bit) run fully on the GPU; bigger ones spill to
   system RAM and get slower. The `Ollama` dashboard compares GPU VRAM with the memory Ollama reports for loaded models.
 

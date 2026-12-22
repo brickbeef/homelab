@@ -6,11 +6,16 @@
 # The Docker and observability parts run inside WSL2 Ubuntu: see docs/windows-host.md.
 #
 # Idempotent: re-running skips what is already installed. Nothing secret is written here.
+#
+# By default it sets networkingMode=mirrored in %USERPROFILE%\.wslconfig (Windows 11 22H2 or newer),
+# so WSL and Windows share localhost. Pass -NatNetworking to leave WSL networking alone.
 
 [CmdletBinding()]
 param(
-    # Also set networkingMode=mirrored in %USERPROFILE%\.wslconfig (needs Windows 11 22H2 or newer).
+    # Kept for compatibility: mirrored networking is now the default.
     [switch]$MirroredNetworking,
+    # Do not change %USERPROFILE%\.wslconfig (keep WSL NAT networking).
+    [switch]$NatNetworking,
     # Skip the Tailscale, Ollama, windows_exporter or GPU exporter steps.
     [switch]$SkipWsl,
     [switch]$SkipTailscale,
@@ -206,19 +211,37 @@ try {
         }
 
         if ($MirroredNetworking) {
-            $wslConfig = Join-Path $env:USERPROFILE '.wslconfig'
-            $text = ''
-            if (Test-Path -LiteralPath $wslConfig) { $text = Get-Content -LiteralPath $wslConfig -Raw }
-            if ($text -match '(?im)^\s*networkingMode\s*=\s*mirrored') {
-                Write-Host 'Mirrored networking is already set in .wslconfig.'
+            Write-Verbose '-MirroredNetworking is the default now; nothing extra to do.'
+        }
+        if ($NatNetworking) {
+            Write-Host 'Skipping mirrored networking (-NatNetworking). WSL keeps its current networking mode.'
+        } else {
+            # Windows 11 is version 10.0.22000 or newer; mirrored networking needs 22H2 (build 22621) or newer.
+            $build = [Environment]::OSVersion.Version.Build
+            if ($build -lt 22621) {
+                Write-Host "Windows build $build is older than Windows 11 22H2 (22621). Leaving WSL networking as it is (NAT)."
             } else {
-                if ($text -match '(?im)^\s*\[wsl2\]') {
-                    $text = [regex]::Replace($text, '(?im)^(\s*\[wsl2\]\s*)$', "`$1`r`nnetworkingMode=mirrored", 1)
+                $wslConfig = Join-Path $env:USERPROFILE '.wslconfig'
+                $text = ''
+                if (Test-Path -LiteralPath $wslConfig) { $text = [string](Get-Content -LiteralPath $wslConfig -Raw) }
+                $modeMatch = [regex]::Match($text, '(?im)^\s*networkingMode\s*=\s*(\S+)')
+                if ($modeMatch.Success -and $modeMatch.Groups[1].Value -eq 'mirrored') {
+                    Write-Host 'Mirrored networking is already set in .wslconfig.'
+                } elseif ($modeMatch.Success) {
+                    Write-Host "networkingMode=$($modeMatch.Groups[1].Value) is already set in .wslconfig. Leaving it unchanged."
                 } else {
-                    $text = $text.TrimEnd() + "`r`n`r`n[wsl2]`r`nnetworkingMode=mirrored`r`n"
+                    if (Test-Path -LiteralPath $wslConfig) {
+                        Copy-Item -LiteralPath $wslConfig -Destination "$wslConfig.homelab-backup" -Force
+                        Write-Host "Backed up .wslconfig to $wslConfig.homelab-backup"
+                    }
+                    if ($text -match '(?im)^\s*\[wsl2\]') {
+                        $text = [regex]::Replace($text, '(?im)^(\s*\[wsl2\]\s*)$', "`$1`r`nnetworkingMode=mirrored", 1)
+                    } else {
+                        $text = $text.TrimEnd() + "`r`n`r`n[wsl2]`r`nnetworkingMode=mirrored`r`n"
+                    }
+                    Set-Content -LiteralPath $wslConfig -Value $text -Encoding ASCII
+                    Write-Host 'Set networkingMode=mirrored in .wslconfig. Run "wsl --shutdown" to apply it.'
                 }
-                Set-Content -LiteralPath $wslConfig -Value $text -Encoding ASCII
-                Write-Host 'Set networkingMode=mirrored in .wslconfig. Run "wsl --shutdown" to apply it.'
             }
         }
     }
@@ -324,8 +347,11 @@ try {
 
     Write-Step 'Next steps'
     Write-Host '1. If WSL or Ubuntu was just installed, restart Windows, open Ubuntu once and create your Linux user.'
+    Write-Host '   If mirrored networking was just set, run "wsl --shutdown" once so it takes effect.'
     Write-Host '2. In Ubuntu, clone this repo and run: make up-local'
-    Write-Host '3. Details and troubleshooting: docs\windows-host.md'
+    Write-Host '3. Default model: ollama pull qwen2.5:7b, then build the assistant: docs\ollama-model.md'
+    Write-Host '4. After a reboot, start the monitoring stack: docs\laptop-power.md'
+    Write-Host '5. Details and troubleshooting: docs\windows-host.md'
     if ($rebootNeeded) { Write-Host 'A restart may be required to finish enabling WSL.' }
     exit 0
 } catch {

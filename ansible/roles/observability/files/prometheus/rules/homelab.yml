@@ -12,25 +12,27 @@ groups:
   - name: availability
     rules:
       - alert: TargetDown
+        # 10 minutes rides out boot time: after a power-on, WSL, Docker and the Windows exporters
+        # come up over a few minutes. See docs/laptop-power.md.
         expr: up{job!="ollama"} == 0
-        for: 2m
+        for: 10m
         labels:
           severity: critical
         annotations:
           summary: "{{ $labels.job }} on {{ $labels.instance }} is down"
-          description: Prometheus has not been able to scrape this target for 2 minutes.
+          description: Prometheus has not been able to scrape this target for 10 minutes.
 
       - alert: HostDown
         # The host's own exporter stopped answering. For a single-host lab this also fires if the
         # whole box is off, but then nothing can notify you: pair it with the Watchdog
         # dead-man's-switch (see docs/runbook.md).
         expr: up{job="node"} == 0
-        for: 1m
+        for: 10m
         labels:
           severity: critical
         annotations:
           summary: Host exporter is down
-          description: node-exporter has been unreachable for 1 minute.
+          description: node-exporter has been unreachable for 10 minutes.
 
   - name: resources
     rules:
@@ -78,8 +80,9 @@ groups:
   - name: ollama
     rules:
       - alert: OllamaDown
+        # Ollama for Windows starts with the user session, a little after boot.
         expr: ollama_up == 0
-        for: 3m
+        for: 10m
         labels:
           severity: critical
         annotations:
@@ -98,9 +101,10 @@ groups:
     rules:
       - alert: WindowsHostDown
         # windows_exporter on the Windows laptop stopped answering. It also fires when the laptop
-        # sleeps or hibernates: see docs/laptop-power.md.
+        # sleeps, hibernates or is powered off, and for a few minutes after boot while WSL starts:
+        # see docs/laptop-power.md. 15 minutes keeps normal power-offs and slow boots quiet.
         expr: up{job="windows"} == 0
-        for: 5m
+        for: 15m
         labels:
           severity: critical
         annotations:
@@ -131,8 +135,50 @@ groups:
 
       - alert: GpuExporterDown
         expr: up{job="gpu"} == 0
-        for: 10m
+        for: 15m
         labels:
           severity: warning
         annotations:
           summary: GPU exporter on the Windows host is not answering
+
+  - name: game_servers
+    # The three servers from brickbeef/Tinkering: UT99 (ucc.exe), Tribes 2 (Tribes2.exe) and
+    # Sauerbraten (sauerbraten.exe -d). On Windows they are started by hand from desktop icons, so
+    # "not running" is often intentional: these are informational and Alertmanager keeps
+    # severity=info in its UI without notifying (see alertmanager.yml.j2).
+    # windows_exporter's process collector labels processes without ".exe". Tribes2.exe is also the
+    # game client, so a running Tribes 2 game counts as running.
+    rules:
+      - record: homelab:game_server_running
+        expr: count(windows_process_start_time_seconds{process="ucc"}) > bool 0 or vector(0)
+        labels:
+          game: ut99
+      - record: homelab:game_server_running
+        expr: count(windows_process_start_time_seconds{process="Tribes2"}) > bool 0 or vector(0)
+        labels:
+          game: tribes2
+      - record: homelab:game_server_running
+        expr: count(windows_process_start_time_seconds{process="sauerbraten"}) > bool 0 or vector(0)
+        labels:
+          game: sauerbraten
+
+      - alert: GameServerNotRunning
+        expr: homelab:game_server_running{game=~"ut99|tribes2|sauerbraten"} == 0 and on () (up{job="windows"} == 1)
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $labels.game }} server process is not running on Windows"
+          description: Start it from its desktop icon if it should be running. Informational only.
+
+      # Linux server (host_platform: linux, later migration): the games run as systemd units.
+      - record: homelab:game_server_running
+        expr: max by (name) (node_systemd_unit_state{name=~"(ut99-tdm|tribes2|sauerbraten)[.]service", state="active"})
+
+      - alert: GameServerServiceDown
+        expr: node_systemd_unit_state{name=~"(ut99-tdm|tribes2|sauerbraten)[.]service", state="active"} == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Game server service {{ $labels.name }} is not active"

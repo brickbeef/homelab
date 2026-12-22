@@ -11,6 +11,8 @@ services:
   prometheus:
     image: {{ observability_images.prometheus }}
     restart: unless-stopped
+    # Finish writing on SIGTERM before Docker kills the container (default grace is 10s).
+    stop_grace_period: 1m
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -26,6 +28,8 @@ services:
   alertmanager:
     image: {{ observability_images.alertmanager }}
     restart: unless-stopped
+    # Finish writing on SIGTERM before Docker kills the container (default grace is 10s).
+    stop_grace_period: 30s
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -39,6 +43,8 @@ services:
   grafana:
     image: {{ observability_images.grafana }}
     restart: unless-stopped
+    # Finish writing on SIGTERM before Docker kills the container (default grace is 10s).
+    stop_grace_period: 30s
     env_file: .env
     environment:
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -57,6 +63,8 @@ services:
   loki:
     image: {{ observability_images.loki }}
     restart: unless-stopped
+    # Finish writing on SIGTERM before Docker kills the container (default grace is 10s).
+    stop_grace_period: 1m
     command: [-config.file=/etc/loki/loki-config.yml]
     volumes:
       - ./loki:/etc/loki:ro
@@ -66,6 +74,8 @@ services:
   alloy:
     image: {{ observability_images.alloy }}
     restart: unless-stopped
+    # Finish writing on SIGTERM before Docker kills the container (default grace is 10s).
+    stop_grace_period: 30s
     command:
       - run
       - --server.http.listen-addr=0.0.0.0:12345

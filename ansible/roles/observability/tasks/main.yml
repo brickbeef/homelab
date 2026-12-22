@@ -67,10 +67,11 @@
 - name: Work out how this machine reaches the Windows host and where Ollama is
   ansible.builtin.include_tasks: detect_platform.yml
 
-# TODO(phase3, game servers on Windows): the Windows game servers (installed by the Tinkering
-# setup.cmd scripts) are not monitored yet. Plan: a small PowerShell probe on the Windows side that
-# checks the game process and does a UDP query, exposed on a Prometheus port, scraped as job "games".
-# A blackbox_exporter UDP module is the Linux alternative.
+# Game servers on Windows (UT99, Tribes 2, Sauerbraten, installed by the Tinkering setup.cmd scripts):
+# monitored through windows_exporter process metrics, see the game_servers rule group in
+# files/prometheus/rules/homelab.yml and docs/windows-host.md.
+# TODO(phase3): a UDP query probe (players, map) per game server, e.g. blackbox_exporter or a small
+# PowerShell probe on the Windows side exposed as Prometheus metrics.
 
 - name: Wait for Grafana
   ansible.builtin.uri:

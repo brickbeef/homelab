@@ -38,10 +38,18 @@ ollama_mode: windows_native
 ollama_gpu: none                             # none | nvidia
 ollama_image: ollama/ollama:latest           # pin a version tag when you settle on one
 ollama_listen: 127.0.0.1:11434               # host side of the published port
-ollama_models: []                            # e.g. ["llama3.2:3b"]; pulled on first run
-ollama_custom_models: []                     # [{name: my-llm, modelfile: "FROM llama3.2:3b\nSYSTEM ..."}]
+# Default base model: Qwen2.5 7B (Q4, about 4.7 GB), a good all-rounder for conversation,
+# troubleshooting, career questions, coding and game dev that fits the 8 GB RTX 4060 with room for context.
+ollama_default_model: qwen2.5:7b
+ollama_models: ["{{ ollama_default_model }}"]  # pulled on first run (docker mode; on Windows see docs/ollama-model.md)
+# Custom models. `modelfile_file` is a path relative to the repo root; `modelfile` is inline text instead.
+ollama_custom_models:
+  - name: homelab-assistant
+    modelfile_file: ollama/Modelfile.homelab-assistant
 
 # ---- Game servers (installed by scripts in github.com/brickbeef/Tinkering) ----
+# All three servers from brickbeef/Tinkering are included: UT99, Tribes 2 and Sauerbraten.
+# Daggerfall Unity is single-player, so it is not a server and is not listed here.
 game_servers_repo: https://github.com/brickbeef/Tinkering.git
 game_servers_repo_version: main
 game_servers_accept_tos: false               # set true to confirm the EULA/download terms for the games below
@@ -79,15 +87,26 @@ observability_grafana_admin_user: admin
 observability_grafana_admin_password: >-
   {{ vault_grafana_admin_password
      | default(lookup('ansible.builtin.password', playbook_dir ~ '/.secrets/grafana_admin_password length=28 chars=ascii_letters,digits')) }}
-# Optional: an ntfy/Discord-compatible/other webhook for Alertmanager. Leave empty for none.
-observability_alert_webhook_url: "{{ vault_alert_webhook_url | default('') }}"
+# Alerts. Easiest options: a Discord channel webhook, or an ntfy.sh topic (phone push, no account).
+# Set them in the repo's .env (gitignored); `make up-local` loads it. Leave both empty for no notifications.
+# See docs/alerts.md.
+observability_alert_discord_webhook_url: >-
+  {{ vault_alert_discord_webhook_url | default('')
+     | default(lookup('ansible.builtin.env', 'HOMELAB_DISCORD_WEBHOOK_URL'), true) }}
+observability_alert_ntfy_url: >-
+  {{ vault_alert_ntfy_url | default('')
+     | default(lookup('ansible.builtin.env', 'HOMELAB_NTFY_URL'), true) }}
+# Optional: any other receiver that accepts the Alertmanager webhook JSON. Leave empty for none.
+observability_alert_webhook_url: >-
+  {{ vault_alert_webhook_url | default('')
+     | default(lookup('ansible.builtin.env', 'HOMELAB_ALERT_WEBHOOK_URL'), true) }}
 # Ollama probe. The synthetic generation measures latency and tokens/sec; it spends a little GPU/CPU.
 observability_ollama_probe_model: ""         # e.g. llama3.2:3b; empty disables the synthetic generation
 observability_ollama_probe_interval: 300
 
 # ---- Windows host (host_platform: windows) ----
 # How WSL reaches services on the Windows side (Ollama, windows_exporter, GPU exporter).
-# "auto": if networking is mirrored (.wslconfig networkingMode=mirrored) use localhost, otherwise the
+# "auto": if networking is mirrored (.wslconfig networkingMode=mirrored, set by windows\setup.cmd) use localhost, otherwise the
 #         Windows host gateway IP read from the default route. Override with "localhost" or "gateway".
 windows_host_reach: auto
 windows_exporter_port: 9182

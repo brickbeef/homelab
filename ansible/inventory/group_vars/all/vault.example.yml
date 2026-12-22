@@ -4,3 +4,6 @@
 vault_tailscale_auth_key: "tskey-auth-REPLACE-ME"        # reusable=false, tagged, short expiry
 vault_grafana_admin_password: "REPLACE-ME"
 vault_alert_webhook_url: ""
+# Optional alternatives to .env for alert delivery (see docs/alerts.md).
+vault_alert_discord_webhook_url: ""
+vault_alert_ntfy_url: ""

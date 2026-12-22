@@ -28,17 +28,30 @@ $(BIN)/ansible-playbook: ansible/requirements.txt
 bootstrap: $(BIN)/ansible-playbook ## Install Ansible + linters into ./.venv and fetch Ansible collections
 	cd $(ANSIBLE_DIR) && $(BIN)/ansible-galaxy collection install -r requirements.yml -p .ansible/collections
 
+# Load alert settings (HOMELAB_DISCORD_WEBHOOK_URL, HOMELAB_NTFY_URL) from .env if it exists.
+# Only these keys are exported, so other .env values (Terraform tokens) are not passed to Ansible.
+HOMELAB_ENV_KEYS := HOMELAB_DISCORD_WEBHOOK_URL HOMELAB_NTFY_URL HOMELAB_ALERT_WEBHOOK_URL
+LOAD_ALERT_ENV := if [ -f .env ]; then for k in $(HOMELAB_ENV_KEYS); do v="$$(grep -E "^[[:space:]]*$$k=" .env | tail -n 1 | cut -d= -f2- | tr -d '\r' | sed -e 's/^"//' -e 's/"$$//' -e "s/^'//" -e "s/'$$//")"; export "$$k=$$v"; done; fi;
+
 .PHONY: up
 up: bootstrap ## Bring the whole lab up on the inventory host (TAGS=observability LIMIT=lab01 to narrow)
-	cd $(ANSIBLE_DIR) && $(BIN)/ansible-playbook site.yml $(VAULT_ARGS) $(TAG_ARGS) $(LIMIT_ARGS) $(ANSIBLE_ARGS)
+	$(LOAD_ALERT_ENV) cd $(ANSIBLE_DIR) && $(BIN)/ansible-playbook site.yml $(VAULT_ARGS) $(TAG_ARGS) $(LIMIT_ARGS) $(ANSIBLE_ARGS)
 
 .PHONY: up-local
 up-local: bootstrap ## Same as `up`, but on this machine (no SSH, no inventory file)
-	cd $(ANSIBLE_DIR) && $(BIN)/ansible-playbook -i inventory/localhost.yml site-local.yml --ask-become-pass $(VAULT_ARGS) $(TAG_ARGS) $(ANSIBLE_ARGS)
+	$(LOAD_ALERT_ENV) cd $(ANSIBLE_DIR) && $(BIN)/ansible-playbook -i inventory/localhost.yml site-local.yml --ask-become-pass $(VAULT_ARGS) $(TAG_ARGS) $(ANSIBLE_ARGS)
 
 .PHONY: plan
 plan: bootstrap ## Dry run: show what Ansible would change (--check --diff)
-	cd $(ANSIBLE_DIR) && $(BIN)/ansible-playbook site.yml --check --diff $(VAULT_ARGS) $(TAG_ARGS) $(LIMIT_ARGS) $(ANSIBLE_ARGS)
+	$(LOAD_ALERT_ENV) cd $(ANSIBLE_DIR) && $(BIN)/ansible-playbook site.yml --check --diff $(VAULT_ARGS) $(TAG_ARGS) $(LIMIT_ARGS) $(ANSIBLE_ARGS)
+
+.PHONY: stack-up
+stack-up: ## Start the observability stack again after a reboot (WSL, or the Linux server)
+	sudo docker compose -f /opt/homelab/observability/docker-compose.yml up -d
+
+.PHONY: stack-stop
+stack-stop: ## Stop the observability stack cleanly before shutting the laptop down (data is kept)
+	sudo docker compose -f /opt/homelab/observability/docker-compose.yml stop
 
 .PHONY: ping
 ping: bootstrap ## Check Ansible can reach and sudo on the inventory host

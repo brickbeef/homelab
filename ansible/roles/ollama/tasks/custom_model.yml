@@ -1,24 +1,46 @@
 ---
-# Builds one entry of ollama_custom_models: {name: my-llm, modelfile: "FROM ...\n..."}
-# A model that already exists is left alone. Change the name to rebuild with a new Modelfile.
+# Builds one entry of ollama_custom_models:
+#   {name: my-llm, modelfile: "FROM ...\n..."}          inline Modelfile text, or
+#   {name: my-llm, modelfile_file: ollama/Modelfile.x}   a Modelfile in the repo (relative to the repo root)
+# If the Modelfile on the host changed, the model is rebuilt. Otherwise an existing model is left alone.
+- name: Read the Modelfile from the repo when modelfile_file is set
+  ansible.builtin.set_fact:
+    ollama_custom_model_text: >-
+      {{ lookup('ansible.builtin.file', (role_path ~ '/../../..') | realpath ~ '/' ~ custom_model.modelfile_file)
+         if custom_model.modelfile_file is defined
+         else custom_model.modelfile }}
+
 - name: Check whether the custom model exists
   ansible.builtin.command: docker exec ollama ollama show {{ custom_model.name }}
   register: ollama_custom_model_exists
   changed_when: false
   failed_when: false
 
+- name: Check the Modelfile already written on the host
+  ansible.builtin.slurp:
+    src: "{{ ollama_dir }}/modelfiles/{{ custom_model.name }}.Modelfile"
+  register: ollama_custom_model_current
+  failed_when: false
+
+- name: Decide whether the custom model needs a (re)build
+  ansible.builtin.set_fact:
+    ollama_custom_model_rebuild: >-
+      {{ ollama_custom_model_exists.rc != 0
+         or (ollama_custom_model_current.content | default('') | b64decode | trim)
+            != (ollama_custom_model_text | trim) }}
+
 - name: Write the Modelfile
   ansible.builtin.copy:
     dest: "{{ ollama_dir }}/modelfiles/{{ custom_model.name }}.Modelfile"
-    content: "{{ custom_model.modelfile }}\n"
+    content: "{{ ollama_custom_model_text | trim }}\n"
     owner: root
     group: root
     mode: "0644"
-  when: ollama_custom_model_exists.rc != 0
+  when: ollama_custom_model_rebuild | bool
 
-- name: Create the custom model
+- name: Create or rebuild the custom model
   ansible.builtin.command: >-
     docker exec ollama ollama create {{ custom_model.name }}
     -f /modelfiles/{{ custom_model.name }}.Modelfile
-  when: ollama_custom_model_exists.rc != 0
+  when: ollama_custom_model_rebuild | bool
   changed_when: true

@@ -1,30 +1,59 @@
 # Managed by Ansible (role: observability)
+# Alert delivery is optional. With no Discord, ntfy or webhook URL set, the default receiver
+# has no integrations: alerts still show in the Alertmanager UI and nothing fails.
+{% set discord_url = (observability_alert_discord_webhook_url | default('') | trim) %}
+{% set ntfy_url = (observability_alert_ntfy_url | default('') | trim) %}
+{% set webhook_url = (observability_alert_webhook_url | default('') | trim) %}
 global:
   resolve_timeout: 5m
 
 route:
   receiver: default
   group_by: [alertname, instance]
-  group_wait: 30s
+  # Wait a little longer before the first notification so alerts that flap while the laptop
+  # boots (services start at different times) are grouped, or clear, before anything is sent.
+  group_wait: 2m
   group_interval: 5m
-  repeat_interval: 4h
+  repeat_interval: 12h
   routes:
     # The Watchdog alert always fires. It is only useful when sent to an external
     # dead-man's-switch (healthchecks.io, etc.), which tells you when this whole box is dead.
+    # On a laptop that is often off, leave it here. See docs/laptop-power.md.
     - matchers: [alertname = "Watchdog"]
       receiver: "null"
       repeat_interval: 5m
+    # Game servers are started by hand from their desktop icons and are often off on purpose,
+    # so their informational alerts only show in the Alertmanager UI.
+    - matchers: [severity = "info"]
+      receiver: "null"
 
 receivers:
   - name: "null"
   - name: default
-{% if observability_alert_webhook_url | length > 0 %}
-    webhook_configs:
-      - url: "{{ observability_alert_webhook_url }}"
+{% if discord_url | length > 0 %}
+    # Discord channel webhook (Alertmanager's native Discord integration).
+    discord_configs:
+      - webhook_url: "{{ discord_url }}"
         send_resolved: true
+{% endif %}
+{% if ntfy_url | length > 0 or webhook_url | length > 0 %}
+    webhook_configs:
+{% if ntfy_url | length > 0 %}
+      # ntfy topic URL. ntfy's built-in "alertmanager" template turns the webhook JSON into a readable push.
+      - url: "{{ ntfy_url }}{{ '&' if '?' in ntfy_url else '?' }}template=alertmanager"
+        send_resolved: true
+{% endif %}
+{% if webhook_url | length > 0 %}
+      - url: "{{ webhook_url }}"
+        send_resolved: true
+{% endif %}
 {% endif %}
 
 inhibit_rules:
   - source_matchers: [severity = "critical"]
     target_matchers: [severity = "warning"]
     equal: [alertname, instance]
+  # If the whole Windows host is unreachable, do not also report its GPU exporter.
+  - source_matchers: [alertname = "WindowsHostDown"]
+    target_matchers: [job =~ "gpu|windows"]
+    equal: []

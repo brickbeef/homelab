@@ -9,6 +9,8 @@ observability_loki_retention: 720h
 observability_grafana_admin_user: admin
 observability_grafana_admin_password: ""
 observability_alert_webhook_url: ""
+observability_alert_discord_webhook_url: ""
+observability_alert_ntfy_url: ""
 observability_ollama_probe_model: ""
 observability_ollama_probe_interval: 300
 observability_ollama_enabled: "{{ ollama_enabled | default(false) }}"

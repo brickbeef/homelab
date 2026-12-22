@@ -16,7 +16,10 @@ A Linux home server is the later migration target, and moving from laptop to ser
 | Linux inside Windows | WSL2 Ubuntu, runs Docker and the observability stack | `windows\setup.cmd`, then `make up-local` |
 | VPN | Tailscale (Headscale is supported but not the default) | `vpn_provider: tailscale` |
 | LLM | Ollama for Windows, native, uses the GPU | `ollama_mode: windows_native` (`docker` for a Linux server) |
-| Game servers | Installed on Windows by the Tinkering `setup.cmd` scripts; the Ansible role is skipped | `host_platform: windows` |
+| Model | `qwen2.5:7b`, plus starter custom model `homelab-assistant` ([docs/ollama-model.md](docs/ollama-model.md)) | `ollama_default_model` |
+| WSL networking | Mirrored (`networkingMode=mirrored` in `.wslconfig`), set by `windows\setup.cmd` | `windows_host_reach: auto` |
+| Alerts | Optional Discord webhook or ntfy phone push, set in `.env` ([docs/alerts.md](docs/alerts.md)) | `HOMELAB_DISCORD_WEBHOOK_URL`, `HOMELAB_NTFY_URL` |
+| Game servers | UT99, Tribes 2 and Sauerbraten, installed on Windows by the Tinkering `setup.cmd` scripts; the Ansible role is skipped | `host_platform: windows` |
 | GPU monitoring | `nvidia_gpu_exporter` on Windows | `windows\setup.cmd` |
 | Later target | Linux home server, everything native | `host_platform: linux` |
 
@@ -93,9 +96,11 @@ dashboards are published on loopback and reached with `tailscale serve`.
 **Windows laptop (primary):**
 
 1. Right-click `windows\setup.cmd` and choose *Run as administrator*. It installs or verifies WSL2 + Ubuntu, Tailscale, Ollama,
-   `windows_exporter`, `nvidia_gpu_exporter` and the firewall rules. Log: `%LOCALAPPDATA%\homelab\setup.log`.
+   `windows_exporter`, `nvidia_gpu_exporter` and the firewall rules, and sets WSL mirrored networking. Log: `%LOCALAPPDATA%\homelab\setup.log`.
 2. Sign in to Tailscale from the tray icon. If WSL was just installed, restart and open Ubuntu once.
 3. Inside Ubuntu, clone this repo and run `make up-local`. Details: [docs/windows-host.md](docs/windows-host.md).
+4. Optional: pull the default model and build the assistant ([docs/ollama-model.md](docs/ollama-model.md)), and add a Discord
+   or ntfy URL to `.env` for alert notifications ([docs/alerts.md](docs/alerts.md)).
 
 **Linux server (later migration target):** set `host_platform: linux` and `ollama_mode: docker` in
 `ansible/inventory/group_vars/all/main.yml`, then:
@@ -118,6 +123,8 @@ Useful variations:
 | `make up TAGS=observability` | Apply only one part: `base`, `docker`, `vpn`, `ollama`, `games`, `observability` |
 | `make check` | yamllint, ansible-lint, syntax check, `terraform fmt`/`validate`, compose and Prometheus config checks |
 | `make tf-plan-tailscale` | Plan the Tailscale policy from `terraform/tailscale` |
+| `make stack-up` | Start the monitoring stack again after a reboot |
+| `make stack-stop` | Stop the monitoring stack cleanly before shutting down |
 
 `make help` lists everything. Game servers are skipped until you set `game_servers_accept_tos: true`,
 because their setup scripts download the games and need you to accept the download terms.
@@ -143,8 +150,10 @@ terraform/
   grafana/                          extra dashboards and Grafana-managed alert rules
 windows/
   setup.cmd, setup.ps1              Windows laptop bootstrap (WSL2, Tailscale, Ollama, exporters, firewall)
+ollama/
+  Modelfile.homelab-assistant       starter custom model on qwen2.5:7b
 scripts/                            bootstrap, compose checker, dashboard generator, Prometheus render for checks
-docs/                               windows-host, laptop-power, secrets, Phase 0 inventory, runbook, write-up outline
+docs/                               windows-host, laptop-power, alerts, ollama-model, secrets, Phase 0 inventory, runbook, write-up outline
 ```
 
 ### Observability stack
@@ -158,13 +167,14 @@ docs/                               windows-host, laptop-power, secrets, Phase 0
 | Logs | Alloy -> Loki | Docker container logs and the systemd journal (covers game servers and tailscaled) |
 | LLM health | `ollama-exporter` (this repo) | API up, latency, loaded models, VRAM, plus an optional synthetic probe for tokens/s |
 | VPN health | `tailscale metrics write` -> textfile | Needs Tailscale 1.78 or newer |
-| Alerts | Prometheus rules -> Alertmanager | Host down, Windows host down, disk almost full or filling fast, container restart loop, Ollama down or slow, GPU temperature high, GPU exporter down, and a `Watchdog` heartbeat |
+| Alerts | Prometheus rules -> Alertmanager | Host down, Windows host down, disk almost full or filling fast, container restart loop, Ollama down or slow, GPU temperature high, GPU exporter down, game server not running (info), and a `Watchdog` heartbeat. Optional delivery to Discord or ntfy |
+| Game servers | windows_exporter process metrics | `homelab:game_server_running` for UT99, Tribes 2 and Sauerbraten |
 | Dashboards | Grafana, provisioned from files | `Homelab overview`, `Ollama` |
 
 Honest limits: the Ollama numbers come from a synthetic probe, not real client traffic; real per-request
 tracing is a Phase 3 item. A one-box lab cannot alert on its own death, so the `Watchdog` alert is meant
-to feed an external dead-man's-switch (see the [runbook](docs/runbook.md)). On a laptop that sleeps, that heartbeat stops
-every night; see [docs/laptop-power.md](docs/laptop-power.md) for how the Watchdog is treated.
+to feed an external dead-man's-switch (see the [runbook](docs/runbook.md)). On a laptop that powers off or sleeps often, that heartbeat stops
+each time; see [docs/laptop-power.md](docs/laptop-power.md) for how the Watchdog and the down alerts are treated.
 
 ## Roadmap
 
@@ -175,7 +185,7 @@ Windows-first, with a Linux server as the later migration target.
 - [ ] **Phase 1: Windows host and WSL2 base.** Run `windows\setup.cmd` on the laptop and `make up-local` in WSL2 Ubuntu (`common`, `docker`).
   Fix what the real machine teaches us. Set up power settings and backups of state.
   Exit test: a clean run of both scripts gets WSL, Docker, Tailscale, Ollama and the exporters installed, and a second run changes nothing.
-- [ ] **Phase 2: services.** Ollama on Windows with the real model and Modelfile, Tailscale signed in, game servers through the Tinkering
+- [ ] **Phase 2: services.** Ollama on Windows with `qwen2.5:7b` and the `homelab-assistant` Modelfile, Tailscale signed in, game servers through the Tinkering
   `setup.cmd` scripts. Terraform owns the tailnet policy.
   Exit test: after a reboot, Ollama answers from WSL, the tailnet works, and the game servers are reachable.
 - [ ] **Phase 3: observability.** Deploy the stack in WSL, confirm every target is up (`windows`, `gpu`, `ollama`, containers),

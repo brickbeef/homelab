@@ -7,6 +7,7 @@ Rule: **nothing secret is committed, ever.** The repo only holds placeholders.
 | Tailscale auth key (one-time, tagged) | `ansible/inventory/group_vars/all/vault.yml`, encrypted with ansible-vault | `tailscale` role, first login only |
 | Grafana admin password | `vault.yml` (`vault_grafana_admin_password`), or auto-generated into `ansible/.secrets/` (gitignored) | `observability` role |
 | Alert webhook URL | `vault.yml` (`vault_alert_webhook_url`) | Alertmanager |
+| Discord webhook URL, ntfy topic URL | `.env` (`HOMELAB_DISCORD_WEBHOOK_URL`, `HOMELAB_NTFY_URL`), or the vault (`vault_alert_discord_webhook_url`, `vault_alert_ntfy_url`) | Alertmanager, see [alerts.md](alerts.md) |
 | Tailscale OAuth client | environment variables or `.env` (gitignored) | `terraform/tailscale` |
 | Grafana service account token | `TF_VAR_grafana_auth` in `.env` | `terraform/grafana` |
 

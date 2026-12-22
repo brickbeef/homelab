@@ -12,7 +12,14 @@ A Linux home server is a later migration target. The same Ansible code supports 
 ## Steps
 
 1. **Windows side.** Right-click `windows\setup.cmd` and choose *Run as administrator*. It is idempotent, logs to
-   `%LOCALAPPDATA%\homelab\setup.log`, and pauses at the end so you can read errors.
+   `%LOCALAPPDATA%\homelab\setup.log`, and pauses at the end so you can read errors. With no arguments it first shows **Step 1**:
+   - `[1] One-click auto setup`: runs every phase without questions, as before.
+   - `[2] Guided setup`: opens `windows\GUIDED-SETUP.txt` in Notepad and runs `setup.ps1 -Guided`, which explains each
+     Windows phase (WSL2 and `.wslconfig`, Tailscale, Ollama, `windows_exporter`, `nvidia_gpu_exporter`, firewall) and asks
+     `[Enter] Run step | [S] Skip | [Q] Quit`.
+   - `[3] Walkthrough only`: opens `windows\GUIDED-SETUP.txt` for doing it by hand and runs nothing. This works without admin.
+
+   With arguments, `setup.cmd` skips the menu and passes them to `setup.ps1` (for example `setup.cmd -Guided`).
    It sets WSL mirrored networking by default (Windows 11 22H2 or newer). Add `-NatNetworking`
    (PowerShell: `.\setup.ps1 -NatNetworking`) to leave WSL networking unchanged. `-MirroredNetworking` still works and does nothing extra.
    If WSL or Ubuntu was just installed, restart, open Ubuntu once and create your Linux user.

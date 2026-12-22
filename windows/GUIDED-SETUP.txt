@@ -1,0 +1,256 @@
+================================================================================
+  HOMELAB GUIDED SETUP - a plain-English walkthrough for the Windows laptop
+================================================================================
+
+This guide explains what the homelab setup does and why, one phase at a time.
+You can follow along while "Guided setup" runs each phase for you, or type every
+command yourself. Nothing here is secret, and every step is safe to repeat.
+
+The laptop: Windows 11, NVIDIA RTX 4060 (8 GB VRAM). Two layers:
+
+  Windows   Tailscale, Ollama (the AI model), two metrics exporters, firewall
+            rules, and later the game servers (UT99, Tribes 2, Sauerbraten).
+  WSL2      A small Ubuntu Linux inside Windows. It runs Docker and the
+  Ubuntu    monitoring stack (Prometheus, Grafana, Loki and friends).
+
+Before you start
+  - Phases 1 to 5 change Windows settings, so use an Administrator terminal:
+    right-click Start > "Terminal (Admin)", or run setup.cmd as administrator.
+  - Phase 6 runs inside Ubuntu as your normal Linux user (it asks for your
+    Linux password when it needs sudo).
+  - Commands marked PowerShell> are typed in PowerShell on Windows.
+    Commands marked ubuntu$ are typed inside Ubuntu.
+
+
+--------------------------------------------------------------------------------
+PHASE 1 - WSL2 Ubuntu and .wslconfig
+--------------------------------------------------------------------------------
+What:  WSL2 (Windows Subsystem for Linux) lets Ubuntu run inside Windows. The
+       monitoring stack runs there because those tools are built for Linux.
+       The file %USERPROFILE%\.wslconfig holds settings for WSL2.
+
+Why these settings:
+  networkingMode=mirrored   WSL shares the Windows network, so "localhost" in
+                            Ubuntu is the same as "localhost" on Windows.
+                            Needs Windows 11 22H2 or newer.
+  memory=2GB                WSL may use at most 2 GB of RAM, leaving the rest
+                            for games and Windows.
+  autoMemoryReclaim=gradual When WSL is idle, it slowly gives cached memory
+                            back to Windows.
+
+Do it by hand (Administrator PowerShell):
+
+  PowerShell> wsl --install -d Ubuntu --no-launch
+  PowerShell> notepad $env:USERPROFILE\.wslconfig
+
+  Put this in the file and save it:
+
+      [wsl2]
+      networkingMode=mirrored
+      memory=2GB
+
+      [experimental]
+      autoMemoryReclaim=gradual
+
+  PowerShell> wsl --shutdown
+
+Why "wsl --shutdown": WSL only reads .wslconfig when it starts. Shutting it
+down makes the next start pick up the new settings.
+If WSL was just installed, restart Windows, then open "Ubuntu" from the Start
+menu once and create your Linux username and password.
+
+Check:
+  PowerShell> wsl --status
+  PowerShell> wsl -l -v          (Ubuntu should show VERSION 2)
+
+
+--------------------------------------------------------------------------------
+PHASE 2 - Tailscale (private network)
+--------------------------------------------------------------------------------
+What:  Tailscale builds a private network (a "tailnet") between your own
+       devices using WireGuard encryption.
+
+Why:   You can open Grafana or join a game server from your phone or another
+       PC without opening anything to the public internet. Nothing in this lab
+       is exposed publicly.
+
+Do it by hand (Administrator PowerShell):
+
+  PowerShell> winget install --id Tailscale.Tailscale --exact
+
+Then open the Tailscale tray icon and sign in. Setup never handles your login.
+
+Check:
+  PowerShell> tailscale status
+
+
+--------------------------------------------------------------------------------
+PHASE 3 - Ollama on Windows, qwen2.5:7b and the homelab-assistant
+--------------------------------------------------------------------------------
+What:  Ollama runs AI models locally. The default model is qwen2.5:7b, a good
+       all-rounder for conversation, troubleshooting, career questions, coding
+       and game-dev help that fits in 8 GB of VRAM.
+
+Why native Windows: Ollama for Windows talks to the RTX 4060 directly through
+       the NVIDIA driver. Running it inside WSL or Docker would add a layer
+       and extra setup for GPU access.
+
+Do it by hand (PowerShell):
+
+  PowerShell> winget install --id Ollama.Ollama --exact
+  PowerShell> setx OLLAMA_HOST "0.0.0.0:11434"
+
+  Quit Ollama from the tray and start it again so it reads OLLAMA_HOST.
+  OLLAMA_HOST lets WSL reach Ollama if WSL networking is ever NAT instead of
+  mirrored. The firewall (Phase 5) limits who can connect.
+
+  Then, from the repo folder on Windows:
+
+  PowerShell> ollama pull qwen2.5:7b
+  PowerShell> ollama create homelab-assistant -f ollama\Modelfile.homelab-assistant
+  PowerShell> ollama run homelab-assistant
+
+  The Modelfile is a small recipe: it starts from qwen2.5:7b and adds a system
+  prompt and settings. Edit it and run the same "ollama create" to rebuild.
+
+Check:
+  PowerShell> curl.exe http://localhost:11434/api/version
+  PowerShell> ollama ps          (a loaded model should show 100% GPU)
+
+
+--------------------------------------------------------------------------------
+PHASE 4 - Metrics exporters as Windows services
+--------------------------------------------------------------------------------
+What:  An exporter is a small program that publishes numbers about the machine
+       in a format Prometheus can read.
+         windows_exporter      port 9182: CPU, memory, disks, network,
+                               services, processes (including game servers).
+         nvidia_gpu_exporter   port 9835: GPU usage, VRAM, temperature, power.
+
+Why services: Windows starts services automatically at boot, so monitoring
+       comes back after every restart without you doing anything.
+
+Do it by hand (Administrator PowerShell). The versions match setup.ps1:
+
+  PowerShell> windows_exporter-0.32.2-amd64.msi from
+      https://github.com/prometheus-community/windows_exporter/releases
+  PowerShell> msiexec /i windows_exporter-0.32.2-amd64.msi /qn LISTEN_PORT=9182 `
+      ENABLED_COLLECTORS=cpu,memory,logical_disk,net,os,system,service,process
+
+  PowerShell> nvidia_gpu_exporter_2.2.0_windows_x86_64.zip from
+      https://github.com/utkuozdemir/nvidia_gpu_exporter/releases
+      Extract it to C:\Program Files\nvidia_gpu_exporter, then in that folder:
+  PowerShell> .\nvidia_gpu_exporter.exe install
+  PowerShell> Start-Service nvidia_gpu_exporter
+
+  setup.ps1 also checks the SHA256 checksum of both downloads.
+
+Check:
+  PowerShell> Get-Service windows_exporter, nvidia_gpu_exporter
+  PowerShell> curl.exe http://localhost:9182/metrics
+  PowerShell> curl.exe http://localhost:9835/metrics
+
+
+--------------------------------------------------------------------------------
+PHASE 5 - Windows Firewall rules
+--------------------------------------------------------------------------------
+What:  Three inbound rules named "homelab ..." for TCP ports 9182
+       (windows_exporter), 9835 (GPU exporter) and 11434 (Ollama).
+
+Why:   The exporters and Ollama should be readable by the monitoring stack in
+       WSL and by your own devices over Tailscale, but not by other machines
+       on a cafe or hotel network. The rules allow only:
+         127.0.0.1        localhost (also used by WSL with mirrored networking)
+         the WSL subnet   used when WSL networking is NAT
+         100.64.0.0/10    the Tailscale address range
+
+Do it by hand (Administrator PowerShell), for each port:
+
+  PowerShell> New-NetFirewallRule -DisplayName "homelab windows_exporter" `
+      -Action Allow -Protocol TCP -LocalPort 9182 `
+      -RemoteAddress 127.0.0.1,100.64.0.0/10
+  PowerShell> New-NetFirewallRule -DisplayName "homelab gpu exporter" `
+      -Action Allow -Protocol TCP -LocalPort 9835 `
+      -RemoteAddress 127.0.0.1,100.64.0.0/10
+  PowerShell> New-NetFirewallRule -DisplayName "homelab Ollama" -Direction Inbound `
+      -Action Allow -Protocol TCP -LocalPort 11434 `
+      -RemoteAddress 127.0.0.1,100.64.0.0/10
+
+Check:
+  PowerShell> Get-NetFirewallRule -DisplayName "homelab*"
+
+Game server ports are opened by the Tinkering setup.cmd scripts, not here.
+
+
+--------------------------------------------------------------------------------
+PHASE 6 - Inside WSL2 Ubuntu: the monitoring stack
+--------------------------------------------------------------------------------
+What:  Ansible is a tool that configures a machine from files, so the same
+       setup can be repeated exactly. "make up-local" runs Ansible on this
+       machine. It installs Docker and starts the monitoring stack with
+       Docker Compose:
+
+         Prometheus     collects and stores metrics (kept 14 days)
+         Alertmanager   groups alerts and can send them to Discord or ntfy
+         Grafana        dashboards: http://localhost:3000
+         Loki           stores logs (kept 14 days)
+         Alloy          ships container and system logs to Loki
+         node-exporter  metrics for the Ubuntu VM
+         cAdvisor       metrics per Docker container
+         ollama-exporter turns Ollama's API into Prometheus metrics
+
+Do it by hand (Ubuntu terminal):
+
+  ubuntu$ sudo apt-get update && sudo apt-get install -y make git python3-venv
+  ubuntu$ git clone <this repo> homelab
+  ubuntu$ cd homelab
+
+  Optional alerts (skip if you do not want notifications):
+  ubuntu$ cp -n .env.example .env
+  ubuntu$ nano .env
+      HOMELAB_DISCORD_WEBHOOK_URL=...   a Discord channel webhook URL, or
+      HOMELAB_NTFY_URL=https://ntfy.sh/<hard-to-guess-topic>
+      (subscribe to that topic in the ntfy phone app)
+
+  ubuntu$ make up-local
+
+Verify:
+  - Prometheus targets: http://localhost:9090/targets
+    "windows", "gpu" and "ollama" should be UP, along with the stack itself.
+  - Grafana: http://localhost:3000
+    Dashboards "Homelab overview" and "Ollama". The admin password is in
+    ansible/.secrets/grafana_admin_password unless you set it in the vault.
+  - If a Windows target is DOWN: run "wsl --shutdown" and try again, check the
+    exporter services, and see docs\windows-host.md.
+
+
+--------------------------------------------------------------------------------
+PHASE 7 - Daily use
+--------------------------------------------------------------------------------
+After a reboot:
+  WSL does not start by itself. Open Ubuntu, then in the repo folder:
+  ubuntu$ make stack-up          start the monitoring stack again
+  Windows services (exporters, Tailscale, Ollama) come back on their own.
+
+Before shutting down:
+  ubuntu$ make stack-stop        stops the stack cleanly (data is kept)
+
+Before heavy gaming:
+  PowerShell> wsl --shutdown     frees the memory and CPU that WSL and Docker
+                                 were using. Start Ubuntu again later, then
+                                 run make stack-up if the stack is not back.
+
+Game servers:
+  Start UT99, Tribes 2 or Sauerbraten from their desktop icons. Their process
+  shows up in the windows_exporter process metrics.
+
+Where logs live:
+  Windows setup log     %LOCALAPPDATA%\homelab\setup.log
+  Game server setups    %LOCALAPPDATA%\tribes2-server\setup.log
+                        %LOCALAPPDATA%\ut99-tdm\setup.log
+  Stack logs            ubuntu$ docker compose `
+                          -f /opt/homelab/observability/docker-compose.yml logs
+                        or Grafana > Explore > Loki
+
+More detail: README.md, docs\windows-host.md, docs\laptop-power.md,
+docs\alerts.md, docs\ollama-model.md.

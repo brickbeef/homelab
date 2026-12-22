@@ -97,6 +97,10 @@ dashboards are published on loopback and reached with `tailscale serve`.
 
 1. Right-click `windows\setup.cmd` and choose *Run as administrator*. It installs or verifies WSL2 + Ubuntu, Tailscale, Ollama,
    `windows_exporter`, `nvidia_gpu_exporter` and the firewall rules, and sets WSL mirrored networking. Log: `%LOCALAPPDATA%\homelab\setup.log`.
+   **Step 1** asks how you want to set it up: `[1]` one-click auto setup (runs everything), `[2]` guided setup (opens the
+   `windows\GUIDED-SETUP.txt` walkthrough in Notepad and asks before each phase, so you can learn, skip or quit), or `[3]` walkthrough
+   only (opens the walkthrough and runs nothing; no admin needed). Running `setup.cmd` with arguments, such as `setup.cmd -Guided`
+   or `setup.cmd -SkipWsl`, skips the menu and passes them to `setup.ps1`.
 2. Sign in to Tailscale from the tray icon. If WSL was just installed, restart and open Ubuntu once.
 3. Inside Ubuntu, clone this repo and run `make up-local`. Details: [docs/windows-host.md](docs/windows-host.md).
 4. Optional: pull the default model and build the assistant ([docs/ollama-model.md](docs/ollama-model.md)), and add a Discord

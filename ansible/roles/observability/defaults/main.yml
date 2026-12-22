@@ -4,8 +4,8 @@ observability_bind: 127.0.0.1
 observability_grafana_port: 3000
 observability_prometheus_port: 9090
 observability_alertmanager_port: 9093
-observability_retention_time: 30d
-observability_loki_retention: 720h
+observability_retention_time: 14d
+observability_loki_retention: 336h
 observability_grafana_admin_user: admin
 observability_grafana_admin_password: ""
 observability_alert_webhook_url: ""

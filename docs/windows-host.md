@@ -29,6 +29,9 @@ A Linux home server is a later migration target. The same Ansible code supports 
 - Sets **`networkingMode=mirrored`** in `%USERPROFILE%\.wslconfig` on Windows 11 22H2 (build 22621) or newer, unless `-NatNetworking`
   is passed. If `.wslconfig` already exists it is backed up to `.wslconfig.homelab-backup` first, and a different
   `networkingMode` already set there is left alone. Run `wsl --shutdown` once afterwards to apply it.
+- Caps **WSL memory at 2 GB** (`memory=2GB` under `[wsl2]`) and sets **`autoMemoryReclaim=gradual`** under `[experimental]` in
+  `%USERPROFILE%\.wslconfig`, so WSL leaves memory for games and Windows and gives cached memory back when it is idle.
+  A `memory=` or `autoMemoryReclaim=` line that is already set is left alone. See [Memory limit for a gaming laptop](#memory-limit-for-a-gaming-laptop).
 - Installs **Tailscale for Windows** (`winget install Tailscale.Tailscale`) and reports whether it is signed in. It never handles your login.
 - Installs **Ollama for Windows** (`winget install Ollama.Ollama`) and sets `OLLAMA_HOST=0.0.0.0:11434` for your user so WSL can reach it in NAT mode.
   Restart Ollama from the tray after this.
@@ -65,6 +68,31 @@ Prometheus and the `ollama-exporter` run in Docker inside WSL, so they need a ro
 
 The observability role detects this automatically (`windows_host_reach: auto`): it tries Ollama on `localhost`, otherwise
 uses the gateway IP. Force it with `windows_host_reach: localhost` or `gateway`.
+
+## Memory limit for a gaming laptop
+
+The laptop is also used for games, so WSL should not hold on to a large share of RAM. `windows\setup.cmd` writes this to
+`%USERPROFILE%\.wslconfig` (backing up an existing file to `.wslconfig.homelab-backup` first):
+
+```ini
+[wsl2]
+networkingMode=mirrored
+memory=2GB
+
+[experimental]
+autoMemoryReclaim=gradual
+```
+
+- `memory=2GB` is the most RAM the WSL2 VM can use. Without it, WSL2 may use up to half of installed RAM.
+  The monitoring stack (Prometheus, Grafana, Loki, Alloy and the exporters) fits in 2 GB.
+- `autoMemoryReclaim=gradual` slowly returns cached memory from WSL to Windows after WSL has been idle for a few minutes.
+- Apply changes with `wsl --shutdown`, then open Ubuntu again.
+- **Bump it** if containers are killed or builds run out of memory (check `dmesg | grep -i -E 'oom|killed process'` in Ubuntu):
+  change `memory=2GB` to `memory=4GB`, or to `6GB` on a 16 GB laptop or more.
+- **Remove it** by deleting the `memory=2GB` and `autoMemoryReclaim=gradual` lines (or restore `.wslconfig.homelab-backup`),
+  then run `wsl --shutdown`.
+- Setup never overwrites a `memory=` or `autoMemoryReclaim=` value that is already in `.wslconfig`.
+- Check: in Task Manager, *Details*, the `vmmemWSL` process shows how much memory WSL is using.
 
 ## Game servers on Windows
 

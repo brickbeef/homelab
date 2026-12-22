@@ -35,7 +35,7 @@ Already known: Windows laptop, NVIDIA RTX 4060 laptop GPU, assume 8 GB VRAM.
 ## Observability
 
 - [ ] Where should alerts go (phone push, chat webhook, email)? ______
-- [ ] Retention wanted for metrics and logs (defaults: 30 days): ______
+- [ ] Retention wanted for metrics and logs (defaults: 14 days): ______
 - [ ] How much disk can the stack use? ______
 
 ## Backups

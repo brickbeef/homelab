@@ -35,7 +35,7 @@ OBS_VARS = {
     "observability_prometheus_port": 9090,
     "observability_alertmanager_port": 9093,
     "observability_grafana_port": 3000,
-    "observability_retention_time": "30d",
+    "observability_retention_time": "14d",
     "observability_textfile_dir": "/var/lib/node_exporter/textfile",
     "homelab_docker_network": "homelab",
     "observability_ollama_enabled": True,

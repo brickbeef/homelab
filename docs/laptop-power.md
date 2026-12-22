@@ -41,6 +41,13 @@ Remove it with `Unregister-ScheduledTask -TaskName 'homelab start monitoring'`.
 
 Game servers are started by hand from their desktop icons (UT99, Tribes 2, Sauerbraten), so they stay off after a reboot until you start them.
 
+## Memory on a gaming laptop
+
+`windows\setup.cmd` limits WSL to 2 GB (`memory=2GB` under `[wsl2]` in `%USERPROFILE%\.wslconfig`) and sets
+`autoMemoryReclaim=gradual` under `[experimental]`, so games get the rest of the RAM and WSL gives cached memory back when idle.
+With 14-day retention for Prometheus and Loki (down from 30 days), the monitoring data also uses less disk and memory.
+To bump or remove the cap, see [windows-host.md](windows-host.md#memory-limit-for-a-gaming-laptop). Run `wsl --shutdown` after changing `.wslconfig`.
+
 ## Power settings to check
 
 - **Plugged in: never sleep** while you want the lab up. Settings > System > Power & battery > Screen and sleep, or

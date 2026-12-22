@@ -9,6 +9,8 @@
 #
 # By default it sets networkingMode=mirrored in %USERPROFILE%\.wslconfig (Windows 11 22H2 or newer),
 # so WSL and Windows share localhost. Pass -NatNetworking to leave WSL networking alone.
+# It also caps WSL memory at 2 GB (memory=2GB under [wsl2]) and sets autoMemoryReclaim=gradual under
+# [experimental], so WSL gives cached memory back to Windows when idle. Existing values are left alone.
 
 [CmdletBinding()]
 param(
@@ -152,6 +154,36 @@ function Get-WslSubnets {
     return $ranges.ToArray()
 }
 
+function Backup-WslConfigOnce {
+    param([string]$Path)
+    # Keep the first backup only, so a second change in the same run does not overwrite the original.
+    $backup = "$Path.homelab-backup"
+    if ((Test-Path -LiteralPath $Path) -and -not (Test-Path -LiteralPath $backup)) {
+        Copy-Item -LiteralPath $Path -Destination $backup -Force
+        Write-Host "Backed up .wslconfig to $backup"
+    } elseif (Test-Path -LiteralPath $backup) {
+        Write-Host "Backup $backup already exists; keeping it."
+    }
+}
+
+function Add-WslConfigSetting {
+    # Adds "Key=Value" under [Section] unless Key is already set anywhere in the file (then the existing value stays).
+    param([string]$Text, [string]$Section, [string]$Key, [string]$Value)
+    $keyMatch = [regex]::Match($Text, "(?im)^\s*$([regex]::Escape($Key))\s*=\s*(\S*)")
+    if ($keyMatch.Success) {
+        Write-Host "$Key=$($keyMatch.Groups[1].Value) is already set in .wslconfig. Leaving it unchanged."
+        return $Text
+    }
+    $line = "$Key=$Value"
+    if ($Text -match "(?im)^\s*\[$([regex]::Escape($Section))\]") {
+        $Text = [regex]::Replace($Text, "(?im)^(\s*\[$([regex]::Escape($Section))\]\s*)$", "`$1`r`n$line", 1)
+    } else {
+        $Text = $Text.TrimEnd() + "`r`n`r`n[$Section]`r`n$line`r`n"
+    }
+    Write-Host "Set $line under [$Section] in .wslconfig. Run `"wsl --shutdown`" to apply it."
+    return $Text
+}
+
 function Set-HomelabFirewallRule {
     param([string]$Name, [int]$Port, [string[]]$RemoteAddresses)
     $existing = Get-NetFirewallRule -DisplayName $Name -ErrorAction SilentlyContinue
@@ -230,10 +262,7 @@ try {
                 } elseif ($modeMatch.Success) {
                     Write-Host "networkingMode=$($modeMatch.Groups[1].Value) is already set in .wslconfig. Leaving it unchanged."
                 } else {
-                    if (Test-Path -LiteralPath $wslConfig) {
-                        Copy-Item -LiteralPath $wslConfig -Destination "$wslConfig.homelab-backup" -Force
-                        Write-Host "Backed up .wslconfig to $wslConfig.homelab-backup"
-                    }
+                    Backup-WslConfigOnce -Path $wslConfig
                     if ($text -match '(?im)^\s*\[wsl2\]') {
                         $text = [regex]::Replace($text, '(?im)^(\s*\[wsl2\]\s*)$', "`$1`r`nnetworkingMode=mirrored", 1)
                     } else {
@@ -243,6 +272,18 @@ try {
                     Write-Host 'Set networkingMode=mirrored in .wslconfig. Run "wsl --shutdown" to apply it.'
                 }
             }
+        }
+
+        # Gaming laptop: keep WSL from taking memory that games and Windows want.
+        Write-Step 'WSL memory limit (gaming laptop)'
+        $wslConfig = Join-Path $env:USERPROFILE '.wslconfig'
+        $before = ''
+        if (Test-Path -LiteralPath $wslConfig) { $before = [string](Get-Content -LiteralPath $wslConfig -Raw) }
+        $after = Add-WslConfigSetting -Text $before -Section 'wsl2' -Key 'memory' -Value '2GB'
+        $after = Add-WslConfigSetting -Text $after -Section 'experimental' -Key 'autoMemoryReclaim' -Value 'gradual'
+        if ($after -ne $before) {
+            Backup-WslConfigOnce -Path $wslConfig
+            Set-Content -LiteralPath $wslConfig -Value $after -Encoding ASCII
         }
     }
 
@@ -347,7 +388,7 @@ try {
 
     Write-Step 'Next steps'
     Write-Host '1. If WSL or Ubuntu was just installed, restart Windows, open Ubuntu once and create your Linux user.'
-    Write-Host '   If mirrored networking was just set, run "wsl --shutdown" once so it takes effect.'
+    Write-Host '   If .wslconfig was changed (mirrored networking, memory limit), run "wsl --shutdown" once so it takes effect.'
     Write-Host '2. In Ubuntu, clone this repo and run: make up-local'
     Write-Host '3. Default model: ollama pull qwen2.5:7b, then build the assistant: docs\ollama-model.md'
     Write-Host '4. After a reboot, start the monitoring stack: docs\laptop-power.md'

@@ -5,8 +5,9 @@ A home lab rebuilt from code, **Windows-first**. The primary host is a Windows l
 observability stack, so the monitoring is part of the same code as the services rather than bolted on afterwards.
 A Linux home server is the later migration target, and moving from laptop to server is part of the story.
 
-> Status: **scaffold, Windows-first.** The Windows bootstrap and the Ansible roles are written and lint-clean but have not been run on
-> the real laptop yet. See the [roadmap](#roadmap).
+> Status: **running live on Windows 11 + WSL2 Ubuntu (RTX 4060).** The PowerShell bootstrap, Ansible observability stack, and all 10 Prometheus scrape targets (Windows, GPU, Ollama, WSL node, cAdvisor, Prometheus, Grafana, Loki, Alloy, Alertmanager) are up and verified. See the [roadmap](#roadmap).
+
+![Live Grafana overview dashboard and Prometheus target health showing 10/10 targets up](docs/screenshots/grafana-prometheus-live.png)
 
 ## Defaults for this lab
 
@@ -205,7 +206,7 @@ Windows-first, with a Linux server as the later migration target.
 - [ ] Architecture diagram that matches reality (update the one above after Phase 3)
 - [ ] One-command rebuild recorded: a terminal recording or screenshots of a from-scratch `make up`
 - [ ] Before and after: time to rebuild by hand vs. by code
-- [ ] Dashboard screenshots (overview, Ollama) with real data, secrets and hostnames blurred
+- [x] Dashboard screenshots (overview, Prometheus targets) with real data, no secrets or hostnames exposed
 - [ ] Three failure drills with the alert that fired, the dashboard view, and the fix
 - [ ] "What broke" section: honest list of problems hit and how they were found with the telemetry
 - [ ] Decisions and trade-offs (why Compose over Kubernetes here, why Prometheus + Loki, why Ansible + Terraform split)

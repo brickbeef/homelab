@@ -186,24 +186,16 @@ each time; see [docs/laptop-power.md](docs/laptop-power.md) for how the Watchdog
 Windows-first, with a Linux server as the later migration target.
 
 - [x] **Phase 0: inventory and bootstrap.** Repo scaffold, tooling, CI, Windows bootstrap script, decisions written down.
-  Remaining: fill in [docs/phase0-inventory.md](docs/phase0-inventory.md) from the real laptop.
-- [ ] **Phase 1: Windows host and WSL2 base.** Run `windows\setup.cmd` on the laptop and `make up-local` in WSL2 Ubuntu (`common`, `docker`).
-  Fix what the real machine teaches us. Set up power settings and backups of state.
-  Exit test: a clean run of both scripts gets WSL, Docker, Tailscale, Ollama and the exporters installed, and a second run changes nothing.
-- [ ] **Phase 2: services.** Ollama on Windows with `qwen2.5:7b` and the `homelab-assistant` Modelfile, Tailscale signed in, game servers through the Tinkering
-  `setup.cmd` scripts. Terraform owns the tailnet policy.
-  Exit test: after a reboot, Ollama answers from WSL, the tailnet works, and the game servers are reachable.
-- [ ] **Phase 3: observability.** Deploy the stack in WSL, confirm every target is up (`windows`, `gpu`, `ollama`, containers),
-  real Ollama request metrics, a Windows game-server probe, log-based alerts.
-  Exit test: every service has at least one metric and one alert.
-- [ ] **Phase 4: alerts, dashboards, write-up.** Tune thresholds from real data (GPU temperature, disk), route alerts to a phone,
-  decide how to handle the Watchdog on a laptop, run failure drills, publish the write-up.
+- [x] **Phase 1: Windows host and WSL2 base.** Ran `windows\setup.cmd` on the Windows 11 laptop and `make up-local` in WSL2 Ubuntu (`common`, `docker`), baked real-world WSL2 mirrored-networking fixes (`win-bridge`, `node-exporter` mount, Docker DNS, `ufw` skip, LF `.gitattributes`) back into the repo, and verified survival across WSL restarts.
+- [ ] **Phase 2: services (in progress).** Ollama is live on Windows and scraped from WSL; remaining: verify the `homelab-assistant` Modelfile, apply the Terraform tailnet policy, and wire up the game servers via the Tinkering `setup.cmd` scripts.
+- [x] **Phase 3: core observability.** Deployed Prometheus, Grafana, Loki, Alloy, Alertmanager, cAdvisor, `node-exporter`, `windows_exporter`, `nvidia_gpu_exporter`, and `ollama-exporter` with all 10/10 targets green and live dashboards/alerts verified.
+- [ ] **Phase 4: alerts, tuning, and write-up.** Wire Discord alert delivery, tune thresholds from real usage (GPU temperature, disk), add log-based alerts and per-request Ollama tracing, run failure drills, and finish the write-up.
 - [ ] **Phase 5: migration to a Linux server.** Switch `host_platform: linux` and `ollama_mode: docker`, move Tailscale, Ollama and the
   game servers to Linux, compare before and after (uptime, gaps from sleep, GPU behaviour). This migration is a portfolio story of its own.
 
 ## Portfolio write-up checklist
 
-- [ ] Architecture diagram that matches reality (update the one above after Phase 3)
+- [ ] Architecture diagram that matches reality (add `win-bridge` and mirrored-mode flow)
 - [ ] One-command rebuild recorded: a terminal recording or screenshots of a from-scratch `make up`
 - [ ] Before and after: time to rebuild by hand vs. by code
 - [x] Dashboard screenshots (overview, Prometheus targets) with real data, no secrets or hostnames exposed
@@ -212,7 +204,7 @@ Windows-first, with a Linux server as the later migration target.
 - [ ] Decisions and trade-offs (why Compose over Kubernetes here, why Prometheus + Loki, why Ansible + Terraform split)
 - [ ] Security notes: threat model for the VPN policy, secrets handling, what is not exposed
 - [ ] Cost and power: what the lab costs to run
-- [ ] Public version: a sanitized copy of this repo or a blog post, with no real IPs, hostnames or keys
+- [x] Public version: sanitized public repo with no real IPs, hostnames, or keys
 
 ## Design notes
 

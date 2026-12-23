@@ -41,6 +41,14 @@ OBS_VARS = {
     "observability_ollama_enabled": True,
     "observability_ollama_url": "http://host.docker.internal:11434",
     "observability_windows_host_address": "127.0.0.1",
+    "observability_windows_container_address": "host.docker.internal",
+    "host_platform": "windows",
+}
+# Render the observability stack for the Windows laptop (mirrored and NAT) and the Linux server.
+OBS_VARIANTS = {
+    "windows-mirrored": {"host_platform": "windows", "observability_windows_container_address": "host.docker.internal"},
+    "windows-nat": {"host_platform": "windows", "observability_windows_container_address": "172.20.0.1"},
+    "linux": {"host_platform": "linux", "observability_windows_container_address": "127.0.0.1"},
 }
 OLLAMA_VARS = {
     "ollama_image": "ollama/ollama:latest",
@@ -49,8 +57,11 @@ OLLAMA_VARS = {
     "homelab_docker_network": "homelab",
 }
 TEMPLATES = [
-    ("ansible/roles/observability/templates", "docker-compose.yml.j2", OBS_VARS),
-    ("ansible/roles/ollama/templates", "docker-compose.yml.j2", OLLAMA_VARS),
+    *[
+        ("ansible/roles/observability/templates", "docker-compose.yml.j2", {**OBS_VARS, **variant}, f"observability ({label})")
+        for label, variant in OBS_VARIANTS.items()
+    ],
+    ("ansible/roles/ollama/templates", "docker-compose.yml.j2", OLLAMA_VARS, "ollama"),
 ]
 
 
@@ -63,12 +74,11 @@ def main() -> int:
     cache = Path(tempfile.gettempdir()) / "compose-spec.json"
     docker = shutil.which("docker")
     failures = 0
-    for folder, name, variables in TEMPLATES:
+    for folder, name, variables, label in TEMPLATES:
         env = Environment(loader=FileSystemLoader(ROOT / folder), undefined=StrictUndefined)
         env.filters["bool"] = to_bool
         rendered = env.get_template(name).render(**variables)
         data = yaml.safe_load(rendered)
-        label = f"{folder}/{name}"
         if not isinstance(data.get("services"), dict) or not data["services"]:
             print(f"FAIL {label}: no services")
             failures += 1

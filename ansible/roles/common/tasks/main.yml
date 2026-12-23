@@ -31,8 +31,10 @@
 # TODO(phase1): SSH hardening (key-only auth, no root login) via a drop-in in
 # /etc/ssh/sshd_config.d. Verify you can still log in before applying it.
 
+# Inside WSL2 (Windows laptop) ufw is skipped: Windows Firewall protects the host, and ufw inside WSL2
+# dropped Docker's published 127.0.0.1 ports, so Grafana and Prometheus timed out from Windows.
 - name: Firewall - default policies and SSH
-  when: common_ufw_enabled | bool
+  when: (common_ufw_enabled | bool) and host_platform != 'windows'
   block:
     - name: Allow SSH (rate limited)
       community.general.ufw:
@@ -50,3 +52,8 @@
     - name: Enable ufw
       community.general.ufw:
         state: enabled
+
+- name: Turn off ufw inside WSL2 if an earlier run enabled it (Windows laptop)
+  community.general.ufw:
+    state: disabled
+  when: host_platform == 'windows'

@@ -4,3 +4,4 @@
 docker_users: []              # extra users to add to the docker group
 docker_log_max_size: 10m
 docker_log_max_file: "3"
+docker_wsl_dns: ["1.1.1.1", "8.8.8.8"]   # used in /etc/docker/daemon.json when host_platform is windows

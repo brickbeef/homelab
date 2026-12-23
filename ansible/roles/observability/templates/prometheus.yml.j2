@@ -55,15 +55,18 @@ scrape_configs:
   # ---- Windows laptop host (host_platform: windows). Exporters run on the Windows side, installed by
   # windows\setup.cmd. observability_windows_container_address is detected: localhost with mirrored networking,
   # otherwise the Windows host gateway IP (NAT). ----
+{% set win_bridge = observability_windows_container_address == 'host.docker.internal' %}
   - job_name: windows
     static_configs:
-      - targets: ["{{ observability_windows_container_address }}:{{ windows_exporter_port }}"]
+      # Mirrored networking: via win-bridge on host.docker.internal:19182 -> Windows 127.0.0.1:9182.
+      - targets: ["{{ observability_windows_container_address }}:{{ 19182 if win_bridge else windows_exporter_port }}"]
         labels:
           host: windows
 
   - job_name: gpu
     static_configs:
-      - targets: ["{{ observability_windows_container_address }}:{{ gpu_exporter_port }}"]
+      # Mirrored networking: via win-bridge on host.docker.internal:19835 -> Windows 127.0.0.1:9835.
+      - targets: ["{{ observability_windows_container_address }}:{{ 19835 if win_bridge else gpu_exporter_port }}"]
         labels:
           host: windows
 {% endif %}

@@ -17,6 +17,7 @@
     - grafana/provisioning/dashboards
     - grafana/dashboards
     - ollama-exporter
+    - win-bridge
 
 - name: Create the node-exporter textfile directory (Tailscale and game-server metrics land here)
   when: host_platform != 'windows'
@@ -38,6 +39,7 @@
     - grafana/provisioning
     - grafana/dashboards
     - ollama-exporter
+    - win-bridge
   register: observability_static
   notify: Reload Prometheus
 
@@ -63,7 +65,9 @@
   community.docker.docker_compose_v2:
     project_src: "{{ observability_dir }}"
     state: present
-    pull: missing
+    # pull=missing made Compose try to pull the locally built homelab/ollama-exporter:local from Docker Hub
+    # ("pull access denied"). policy honours pull_policy per service: build for local images, missing otherwise.
+    pull: policy
     build: policy
     recreate: "{{ 'always' if (observability_templated is changed) else 'auto' }}"
 

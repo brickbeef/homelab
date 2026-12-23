@@ -84,9 +84,12 @@ observability_alertmanager_port: 9093
 observability_retention_time: 14d
 observability_loki_retention: 336h
 observability_grafana_admin_user: admin
+# An empty value or the vault.example.yml placeholder REPLACE-ME means "no custom password":
+# use the random password generated once into ansible/.secrets/grafana_admin_password (gitignored).
 observability_grafana_admin_password: >-
-  {{ vault_grafana_admin_password
-     | default(lookup('ansible.builtin.password', playbook_dir ~ '/.secrets/grafana_admin_password length=28 chars=ascii_letters,digits')) }}
+  {{ vault_grafana_admin_password | trim
+     if (vault_grafana_admin_password | default('') | trim) not in ['', 'REPLACE-ME']
+     else lookup('ansible.builtin.password', playbook_dir ~ '/.secrets/grafana_admin_password length=28 chars=ascii_letters,digits') }}
 # Alerts. Easiest options: a Discord channel webhook, or an ntfy.sh topic (phone push, no account).
 # Set them in the repo's .env (gitignored); `make up-local` loads it. Leave both empty for no notifications.
 # See docs/alerts.md.

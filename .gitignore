@@ -6,6 +6,7 @@
 ansible/.secrets/
 ansible/inventory/hosts.yml
 ansible/inventory/group_vars/all/vault.yml
+ansible/inventory/group_vars/all/local.yml
 .vault-pass
 .vault_pass*
 *.pem
@@ -20,6 +21,7 @@ id_*
 *.tfvars
 !*.tfvars.example
 crash.log
+*.log
 override.tf
 override.tf.json
 

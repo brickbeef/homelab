@@ -26,6 +26,16 @@
       failed_when: false
       changed_when: false
 
+    - name: Test whether windows_exporter answers on localhost (true when WSL networking is mirrored)
+      # windows_exporter is a Windows service that starts at boot, so this also works when Ollama is not running yet.
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ windows_exporter_port }}/metrics"
+        status_code: 200
+        timeout: 3
+      register: observability_localhost_windows_exporter
+      failed_when: false
+      changed_when: false
+
     - name: Test whether Windows-side Ollama answers on the gateway IP (NAT mode)
       ansible.builtin.uri:
         url: "http://{{ observability_gateway_ip }}:{{ ollama_windows_port }}/api/version"
@@ -44,6 +54,7 @@
           {% if windows_host_reach == 'localhost' %}127.0.0.1
           {% elif windows_host_reach == 'gateway' %}{{ observability_gateway_ip }}
           {% elif observability_localhost_ollama.status | default(0) == 200 %}127.0.0.1
+          {% elif observability_localhost_windows_exporter.status | default(0) == 200 %}127.0.0.1
           {% elif observability_gateway_ip | length > 0 %}{{ observability_gateway_ip }}
           {% else %}127.0.0.1{% endif %}
 

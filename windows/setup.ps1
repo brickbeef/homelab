@@ -147,9 +147,19 @@ function Test-CommandExists {
 }
 
 function Invoke-Winget {
-    param([string]$Id)
+    param(
+        [string]$Id,
+        # Tailscale installs for all users (machine). Ollama's installer is per user, so it is installed
+        # without --scope; forcing machine scope makes winget fail with "No applicable installer".
+        [ValidateSet('machine', 'user', 'default')]
+        [string]$Scope = 'machine'
+    )
+    $wingetArgs = @('install', '--id', $Id, '--exact', '--silent', '--accept-package-agreements', '--accept-source-agreements')
+    if ($Scope -ne 'default') {
+        $wingetArgs += @('--scope', $Scope)
+    }
     Write-Host "winget install $Id"
-    & winget.exe install --id $Id --exact --scope machine --silent --accept-package-agreements --accept-source-agreements
+    & winget.exe @wingetArgs
     $code = $LASTEXITCODE
     # 0 = installed. -1978335189 (0x8A15002B) = already installed and no upgrade available.
     if ($code -ne 0 -and $code -ne -1978335189) {
@@ -396,7 +406,7 @@ try {
             if ((Test-CommandExists 'ollama.exe') -or (Test-Path -LiteralPath $ollamaExe)) {
                 Write-Host 'Ollama is installed.'
             } elseif ($hasWinget) {
-                Invoke-Winget 'Ollama.Ollama'
+                Invoke-Winget 'Ollama.Ollama' -Scope default
             } else {
                 Write-Host 'Skipped: winget is missing. Get Ollama from https://ollama.com/download/windows'
             }

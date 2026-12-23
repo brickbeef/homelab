@@ -41,6 +41,9 @@
   register: observability_static
   notify: Reload Prometheus
 
+- name: Work out how this machine reaches the Windows host and where Ollama is
+  ansible.builtin.include_tasks: detect_platform.yml
+
 - name: Render templated configuration
   ansible.builtin.template:
     src: "{{ item.src }}"
@@ -63,9 +66,6 @@
     pull: missing
     build: policy
     recreate: "{{ 'always' if (observability_templated is changed) else 'auto' }}"
-
-- name: Work out how this machine reaches the Windows host and where Ollama is
-  ansible.builtin.include_tasks: detect_platform.yml
 
 # Game servers on Windows (UT99, Tribes 2, Sauerbraten, installed by the Tinkering setup.cmd scripts):
 # monitored through windows_exporter process metrics, see the game_servers rule group in

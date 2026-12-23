@@ -102,7 +102,7 @@ dashboards are published on loopback and reached with `tailscale serve`.
    only (opens the walkthrough and runs nothing; no admin needed). Running `setup.cmd` with arguments, such as `setup.cmd -Guided`
    or `setup.cmd -SkipWsl`, skips the menu and passes them to `setup.ps1`.
 2. Sign in to Tailscale from the tray icon. If WSL was just installed, restart and open Ubuntu once.
-3. Inside Ubuntu, clone this repo and run `make up-local`. Details: [docs/windows-host.md](docs/windows-host.md).
+3. Inside Ubuntu, clone this repo. On a fresh Ubuntu WSL install, run `scripts/bootstrap.sh` first (it installs `make`, `git` and `python3-venv`), then run `make up-local`. Details: [docs/windows-host.md](docs/windows-host.md).
 4. Optional: pull the default model and build the assistant ([docs/ollama-model.md](docs/ollama-model.md)), and add a Discord
    or ntfy URL to `.env` for alert notifications ([docs/alerts.md](docs/alerts.md)).
 

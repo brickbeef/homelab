@@ -10,7 +10,7 @@ Ollama has no /metrics endpoint, so this turns its HTTP API into metrics:
 
 Limits: it measures a synthetic request, not real client traffic. For real per-request latency
 and token counts, put a reverse proxy or OpenTelemetry instrumentation in front of Ollama
-(roadmap, Phase 3).
+(roadmap, Phase 4).
 """
 
 from __future__ import annotations

@@ -72,7 +72,7 @@ p.append(row("Logs", 40))
 p.append({
     "id": nid(), "type": "logs", "title": "Errors and warnings (journal + containers)", "datasource": DS_L,
     "gridPos": {"x": 0, "y": 41, "w": 24, "h": 10},
-    "targets": [{"expr": '{job=~"docker|systemd-journal"} |~ "(?i)(error|warn|fail|panic|fatal)"', "refId": "A", "datasource": DS_L}],
+    "targets": [{"expr": '{job=~"docker|systemd-journal"} != "logger=tsdb.loki" |~ "(?i)(error|warn|fail|panic|fatal)"', "refId": "A", "datasource": DS_L}],
     "options": {"showTime": True, "wrapLogMessage": True, "sortOrder": "Descending", "enableLogDetails": True},
 })
 p.append(row("Windows host (windows_exporter, Windows laptop only)", 50))

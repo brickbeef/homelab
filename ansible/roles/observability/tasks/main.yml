@@ -57,7 +57,10 @@
     - { src: docker-compose.yml.j2, dest: docker-compose.yml }
     - { src: prometheus.yml.j2, dest: prometheus/prometheus.yml }
     - { src: env.j2, dest: .env, mode: "0600" }
-    - { src: alertmanager.yml.j2, dest: alertmanager/alertmanager.yml }
+    # Alertmanager can receive Discord/ntfy webhook URLs, so the file is not world-readable.
+    # The prom/alertmanager image runs as nobody (65534:65534), so give the file to group 65534:
+    # root:root 0640 would stop Alertmanager from reading its config.
+    - { src: alertmanager.yml.j2, dest: alertmanager/alertmanager.yml, group: "65534", mode: "0640" }
     - { src: loki-config.yml.j2, dest: loki/loki-config.yml }
   register: observability_templated
 

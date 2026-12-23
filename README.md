@@ -62,6 +62,7 @@ flowchart LR
         nodee["node-exporter<br/>(WSL VM)"]
         cadv["cAdvisor"]
         oexp["ollama-exporter<br/>(latency, tokens/s)"]
+        bridge["win-bridge<br/>(mirrored mode only)<br/>172.17.0.1 :19182/:19835/:21434"]
         prom --> graf
         loki --> graf
       end
@@ -69,9 +70,12 @@ flowchart LR
     end
   end
 
-  wexp -. "scrape" .-> prom
-  gexp -. "scrape" .-> prom
-  ollama -. "API" .-> oexp
+  wexp -. "127.0.0.1:9182" .-> bridge
+  gexp -. "127.0.0.1:9835" .-> bridge
+  ollama -. "127.0.0.1:11434" .-> bridge
+  bridge -. "scrape :19182" .-> prom
+  bridge -. "scrape :19835" .-> prom
+  bridge -. "API :21434" .-> oexp
   oexp -. "scrape" .-> prom
   nodee -. "scrape" .-> prom
   cadv -. "scrape" .-> prom
@@ -87,7 +91,9 @@ flowchart LR
 ```
 
 Prometheus and the Ollama exporter run in Docker inside WSL and reach the Windows-side exporters and Ollama through
-`host.docker.internal` (mirrored networking) or the Windows host gateway IP (NAT). See [docs/windows-host.md](docs/windows-host.md).
+`host.docker.internal`. With mirrored networking (the default), `win-bridge` forwards the docker0 address (`172.17.0.1`)
+offset ports `19182`, `19835` and `21434` to Windows `127.0.0.1` ports `9182`, `9835` and `11434`. With NAT networking,
+`host.docker.internal` is the Windows host gateway IP and the real ports are used. See [docs/windows-host.md](docs/windows-host.md).
 
 Nothing listens on the public internet. Exporter and Ollama ports are limited by Windows Firewall to localhost, WSL and the tailnet;
 dashboards are published on loopback and reached with `tailscale serve`.
@@ -143,13 +149,15 @@ ansible/
   inventory/                        example inventory (placeholders), group_vars with every knob
   roles/
     common/                         packages, timezone, auto security updates, ufw baseline
+                                    (ufw is skipped on WSL)
     docker/                         Docker Engine + Compose plugin, log rotation, shared network
     tailscale/                      Tailscale client, works against Headscale (vpn_provider var),
                                     metrics for node-exporter
     ollama/                         Ollama in Docker, model pulls, custom models from Modelfiles
     game_servers/                   Linux only: installs UT99, Tribes 2, Sauerbraten via github.com/brickbeef/Tinkering
     observability/                  Prometheus, Alertmanager, Grafana, Loki, Alloy, node-exporter,
-                                    cAdvisor, ollama-exporter, starter dashboards and alerts
+                                    cAdvisor, ollama-exporter, win-bridge (WSL2 mirrored networking),
+                                    starter dashboards and alerts
 terraform/
   tailscale/                        tailnet ACL (policy as code) and a one-time bootstrap auth key
   grafana/                          extra dashboards and Grafana-managed alert rules
@@ -195,7 +203,7 @@ Windows-first, with a Linux server as the later migration target.
 
 ## Portfolio write-up checklist
 
-- [ ] Architecture diagram that matches reality (add `win-bridge` and mirrored-mode flow)
+- [x] Architecture diagram that matches reality (includes `win-bridge` and the mirrored-mode flow)
 - [ ] One-command rebuild recorded: a terminal recording or screenshots of a from-scratch `make up`
 - [ ] Before and after: time to rebuild by hand vs. by code
 - [x] Dashboard screenshots (overview, Prometheus targets) with real data, no secrets or hostnames exposed
@@ -220,3 +228,6 @@ Windows-first, with a Linux server as the later migration target.
 
 No real IPs, hostnames, keys or tokens go in git. Secrets live in an `ansible-vault` file or in environment
 variables (see [docs/secrets.md](docs/secrets.md)). `.gitignore` blocks `.env`, `vault.yml`, `hosts.yml`, Terraform state and keys.
+
+Container privileges: Alloy mounts the Docker socket read-only (`/var/run/docker.sock:ro`) to read container logs, and
+cAdvisor runs `privileged: true`, which is the standard setup for per-container metrics. Neither publishes a host port.

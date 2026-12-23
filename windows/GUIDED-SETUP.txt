@@ -176,6 +176,15 @@ Do it by hand (Administrator PowerShell), for each port:
       -Action Allow -Protocol TCP -LocalPort 11434 `
       -RemoteAddress 127.0.0.1,100.64.0.0/10
 
+  These manual commands assume mirrored networking (the default from setup.cmd),
+  where connections from WSL arrive from 127.0.0.1. If you use NAT networking,
+  also allow the WSL subnet: find it in Ubuntu with
+      ip -4 route show default
+  (the gateway is the Windows side; the WSL address is usually in the same /20,
+  for example 172.x.0.0/20), then add it to each rule, for example:
+      -RemoteAddress 127.0.0.1,<WSL subnet>,100.64.0.0/10
+  The one-click and guided setup.cmd runs add the WSL subnet automatically.
+
 Check:
   PowerShell> Get-NetFirewallRule -DisplayName "homelab*"
 

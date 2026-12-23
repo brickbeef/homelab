@@ -30,7 +30,13 @@ State can contain secrets (for example the generated bootstrap key). Keep state 
 For a real setup use an encrypted remote backend, or keep local state on an encrypted disk.
 Prefer a Tailscale **OAuth client** with minimal scopes over a personal API key.
 
+## Container access
+
+Alloy mounts the Docker socket read-only (`/var/run/docker.sock:ro`) to collect container logs, and cAdvisor runs
+`privileged: true`, which is the standard setup for per-container metrics. Neither publishes a host port.
+
 ## If something leaks
 
 Rotate it first (revoke the Tailscale key, regenerate the Grafana token), then remove it from history.
-Run a secret scanner such as `gitleaks` before making any copy of this repo public.
+The repo is public, so run a secret scanner such as `gitleaks` before pushing any change that touches secrets, `.env`,
+vault files, Terraform state or other sensitive-adjacent files.

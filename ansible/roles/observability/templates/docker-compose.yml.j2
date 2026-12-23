@@ -103,6 +103,9 @@ services:
       - --path.rootfs=/host
       - --collector.textfile.directory=/textfile
       - --collector.systemd
+      # WSL2 mounts /run/user twice (tmpfs), which made node-exporter log a duplicate-mountpoint error on
+      # every scrape. Keep node-exporter v1.9.1's default exclusions and add /run/user.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run/credentials/.+|run/user|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($$|/)
     volumes:
 {% if host_platform == 'windows' %}
       # WSL2 mounts / as private, so rslave fails ("not a shared or slave mount").

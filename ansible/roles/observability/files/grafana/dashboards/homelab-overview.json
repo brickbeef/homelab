@@ -835,7 +835,7 @@
       },
       "targets": [
         {
-          "expr": "{job=~\"docker|systemd-journal\"} |~ \"(?i)(error|warn|fail|panic|fatal)\"",
+          "expr": "{job=~\"docker|systemd-journal\"} != \"logger=tsdb.loki\" |~ \"(?i)(error|warn|fail|panic|fatal)\"",
           "refId": "A",
           "datasource": {
             "type": "loki",

@@ -62,7 +62,23 @@ Prometheus and the `ollama-exporter` run in Docker inside WSL, so they need a ro
    Then `wsl --shutdown`. WSL shares the Windows network: `localhost` in WSL is the Windows `localhost`, and there is no
    separate WSL virtual network whose address changes after a reboot.
    From a Docker container, `localhost` is the container itself, so the stack uses `host.docker.internal`
-   (mapped to the Docker host gateway) instead.
+   (mapped to the Docker host gateway, `172.17.0.1`) instead.
+
+   **`win-bridge`.** With mirrored networking, containers on the Docker bridge cannot reach Windows services through
+   `host.docker.internal` (`172.17.0.1` refuses the connection), and mirrored mode reserves the Windows port numbers on
+   every address inside WSL. The observability role therefore runs a small permanent container, `win-bridge`
+   (`network_mode: host`, `restart: unless-stopped`, built from the `ollama-exporter` image), that listens on offset
+   ports on the docker0 address and forwards to the Windows services on localhost:
+
+   | Listen on `172.17.0.1` | Forward to Windows `127.0.0.1` | Service |
+   | --- | --- | --- |
+   | `19182` | `9182` | `windows_exporter` |
+   | `19835` | `9835` | `nvidia_gpu_exporter` |
+   | `21434` | `11434` | Ollama (used by `ollama-exporter`) |
+
+   Prometheus scrapes `host.docker.internal:19182` and `:19835`, and `ollama-exporter` calls `host.docker.internal:21434`.
+   `win-bridge` only binds to `172.17.0.1` (Docker's private bridge), never to a LAN address. It is not started on Linux
+   or in NAT mode.
 
    Firewall: with mirrored networking, connections from WSL and its containers to Windows services arrive on the
    Windows loopback or from an address the existing `homelab ...` rules already allow (`127.0.0.1`, the WSL subnet if one
